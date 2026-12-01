@@ -17,23 +17,21 @@ export function ConsoleShell({ children, title }: { children?: React.ReactNode; 
 
   if (loading || !session) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      <div className="flex min-h-screen items-center justify-center bg-background" role="status" aria-label="Loading">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen bg-background">
       <Sidebar />
-      <div className="min-w-0 flex-1 relative">
+      <div className="relative min-w-0 flex-1">
         <Header onSignOut={() => { signOut(); window.location.assign("/"); }} />
-        <main className="pt-16 mx-auto w-full max-w-7xl space-y-6 p-6">
+        <main className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-8">
           {title && (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <h1 className="text-2xl font-bold">{title}</h1>
-              </div>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
             </div>
           )}
           {children}

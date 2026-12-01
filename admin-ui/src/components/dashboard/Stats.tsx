@@ -18,24 +18,23 @@ export function Stats({ stats }: StatsProps) {
       {stats.map((stat, index) => (
         <Card
           key={index}
-          className="overflow-hidden animate-fade-in"
-          style={{ animationDelay: `${index * 0.1}s` }}
+          className="overflow-hidden"
         >
-          <CardContent className="p-6">
-            <div className="flex flex-col">
-              <span className="text-sm font-medium text-muted-foreground">
+          <CardContent className="p-5">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {stat.name}
               </span>
-              <div className="mt-1 flex items-baseline justify-between">
-                <span className="text-2xl font-semibold tracking-tight">
-                  {stat.value}
-                </span>
+              <span className="text-3xl font-bold tabular-nums tracking-tight">
+                {stat.value}
+              </span>
+              <div className="flex items-center">
                 <span
                   className={`flex items-center text-xs font-medium ${
                     stat.trend === "up"
-                      ? "text-emerald-600"
+                      ? "text-emerald-600 dark:text-emerald-400"
                       : stat.trend === "down"
-                      ? "text-rose-600"
+                      ? "text-red-600 dark:text-red-400"
                       : "text-muted-foreground"
                   }`}
                 >

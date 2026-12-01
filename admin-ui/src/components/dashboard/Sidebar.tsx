@@ -22,16 +22,16 @@ import {
 
 const getIcon = (icon: string) => {
   switch (icon) {
-    case "LayoutDashboard": return <LayoutDashboard size={20} />;
-    case "BookOpen": return <BookOpen size={20} />;
-    case "Users": return <Users size={20} />;
-    case "MessageCircle": return <MessageCircle size={20} />;
-    case "AlertTriangle": return <AlertTriangle size={20} />;
-    case "Award": return <Award size={20} />;
-    case "Clock": return <Clock size={20} />;
-    case "User": return <User size={20} />;
-    case "Settings": return <Settings size={20} />;
-    default: return <LayoutDashboard size={20} />;
+    case "LayoutDashboard": return <LayoutDashboard size={18} />;
+    case "BookOpen": return <BookOpen size={18} />;
+    case "Users": return <Users size={18} />;
+    case "MessageCircle": return <MessageCircle size={18} />;
+    case "AlertTriangle": return <AlertTriangle size={18} />;
+    case "Award": return <Award size={18} />;
+    case "Clock": return <Clock size={18} />;
+    case "User": return <User size={18} />;
+    case "Settings": return <Settings size={18} />;
+    default: return <LayoutDashboard size={18} />;
   }
 };
 
@@ -57,7 +57,7 @@ export default function Sidebar() {
   return (
     <div
       className={cn(
-        "h-screen flex flex-col bg-white dark:bg-gray-950 border-r border-border transition-all duration-300 ease-in-out",
+        "sticky top-0 z-40 flex h-screen shrink-0 flex-col border-r border-border bg-card transition-all duration-300 ease-in-out",
         collapsed ? "w-[70px]" : "w-[240px]"
       )}
     >
@@ -82,17 +82,17 @@ export default function Sidebar() {
         )}
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-6 px-2">
-        <ul className="space-y-2">
+      <nav className="flex-1 overflow-y-auto px-2 py-4">
+        <ul className="space-y-0.5">
           {sections.map((section) => (
             <li key={section.name}>
               <Link
                 to={section.path}
                 className={cn(
-                  "flex items-center px-2 py-2 rounded-md transition-colors",
-                  "hover:bg-muted hover:text-foreground group",
+                  "group relative flex items-center rounded-md px-2 py-1.5 transition-colors",
+                  "hover:bg-muted hover:text-foreground",
                   location.pathname === section.path
-                    ? "bg-primary/10 text-primary"
+                    ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-2 before:top-1.5 before:h-6 before:w-[3px] before:rounded-r before:bg-primary"
                     : "text-muted-foreground"
                 )}
               >
@@ -100,10 +100,10 @@ export default function Sidebar() {
                   {getIcon(section.icon)}
                 </span>
                 {!collapsed && (
-                  <span className="ml-2 text-sm font-medium">{section.name}</span>
+                  <span className="ml-2 text-sm">{section.name}</span>
                 )}
                 {collapsed && (
-                  <span className="fixed left-[70px] ml-2 px-2 py-1 rounded-md bg-popover text-popover-foreground text-xs opacity-0 group-hover:opacity-100 transition-opacity z-50">
+                  <span className="fixed left-[70px] ml-2 px-2 py-1 rounded-md border bg-popover text-popover-foreground text-xs opacity-0 shadow-md group-hover:opacity-100 transition-opacity z-50 pointer-events-none">
                     {section.name}
                   </span>
                 )}
@@ -113,15 +113,21 @@ export default function Sidebar() {
         </ul>
       </nav>
 
-      <div className="p-4 border-t border-border">
+      <div className="border-t border-border p-3">
+        {!collapsed && session && (
+          <div className="mb-2 px-2 leading-tight">
+            <div className="truncate text-sm font-semibold">{session.name}</div>
+            <div className="truncate text-xs capitalize text-muted-foreground">{session.role.replaceAll("_", " ")}</div>
+          </div>
+        )}
         <Button
           type="button"
           variant="ghost"
           onClick={() => void signOut()}
-          className="w-full justify-start px-0 text-muted-foreground hover:text-foreground"
+          className="w-full justify-start px-1 text-muted-foreground hover:text-foreground"
         >
-          <span className="inline-flex items-center justify-center w-8 h-8">
-            <LogOut size={20} />
+          <span className="inline-flex h-8 w-8 items-center justify-center">
+            <LogOut size={18} />
           </span>
           {!collapsed && <span className="ml-2 text-sm">Log out</span>}
         </Button>

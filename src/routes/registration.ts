@@ -241,6 +241,9 @@ function getRegistrationPage(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ekatra – Learn on WhatsApp | Course Enrolment</title>
   <meta name="description" content="Enrol in free bite-sized courses delivered on WhatsApp and earn a certificate.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
       --blue: #0056D2; --blue-dark: #00419E; --blue-soft: #F0F6FF; --blue-line: #CFE0FB;
@@ -274,7 +277,7 @@ function getRegistrationPage(): string {
     .crumbs { font-size: 13px; color: var(--ink-3); margin-bottom: 20px; display: flex; gap: 8px; flex-wrap: wrap; }
     .crumbs span.sep { color: #AAB3BD; }
     .crumbs b { color: var(--ink); font-weight: 600; }
-    .hero h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.8px; max-width: 700px; font-weight: 800; }
+    .hero h1 { font-size: 38px; line-height: 1.18; letter-spacing: -0.6px; max-width: 680px; font-weight: 800; }
     .hero p.lead { margin-top: 12px; font-size: 18px; color: var(--ink-2); max-width: 640px; }
     .badges { display: flex; gap: 10px 22px; flex-wrap: wrap; margin-top: 22px; }
     .badge { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
@@ -289,12 +292,11 @@ function getRegistrationPage(): string {
     /* ---------- course cards ---------- */
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     .card { position: relative; text-align: left; font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; transition: box-shadow .15s, border-color .15s, transform .15s; }
-    .card:hover { box-shadow: 0 6px 20px rgba(15, 17, 20, .10); transform: translateY(-2px); }
+    .card:hover { border-color: var(--blue-line); box-shadow: 0 4px 16px rgba(15, 17, 20, .08); }
     .card.selected { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue); }
     .thumb { width: 100%; flex: none; height: 112px; display: flex; align-items: flex-end; padding: 14px 16px; color: #fff; position: relative; overflow: hidden; }
-    .thumb::after { content: ''; position: absolute; right: -30px; top: -30px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255, 255, 255, .14); }
-    .thumb::before { content: ''; position: absolute; right: 36px; bottom: -50px; width: 100px; height: 100px; border-radius: 50%; background: rgba(255, 255, 255, .10); }
-    .thumb-label { font-size: 12px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; background: rgba(0, 0, 0, .22); padding: 3px 8px; border-radius: 4px; position: relative; z-index: 1; }
+    .thumb::after { content: ''; position: absolute; right: -36px; top: -36px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, .10); }
+    .thumb-label { font-size: 11.5px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; background: rgba(255, 255, 255, .18); padding: 3px 9px; border-radius: 999px; position: relative; z-index: 1; }
     .card-body { width: 100%; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
     .card-org { font-size: 12.5px; color: var(--ink-3); font-weight: 600; }
     .card-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
@@ -309,8 +311,8 @@ function getRegistrationPage(): string {
 
     /* ---------- how it works ---------- */
     .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; counter-reset: s; }
-    .step { background: var(--blue-soft); border-radius: var(--radius); padding: 18px 16px; }
-    .step-n { width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; margin-bottom: 10px; }
+    .step { background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--blue); border-radius: var(--radius); padding: 16px; }
+    .step-n { width: 28px; height: 28px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-weight: 800; display: grid; place-items: center; font-size: 14px; margin-bottom: 10px; }
     .step h3 { font-size: 15.5px; margin-bottom: 4px; }
     .step p { font-size: 13.5px; color: var(--ink-2); }
 
@@ -320,7 +322,7 @@ function getRegistrationPage(): string {
     .learn svg { color: var(--green); flex: none; margin-top: 3px; }
 
     /* ---------- enrol panel ---------- */
-    .panel { position: sticky; top: 84px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(15, 17, 20, .10); overflow: hidden; }
+    .panel { position: sticky; top: 84px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 4px 20px rgba(15, 17, 20, .06); overflow: hidden; }
     .panel-top { padding: 22px 24px 4px; }
     .panel-top h2 { font-size: 22px; }
     .panel-top p { font-size: 14px; color: var(--ink-3); margin-top: 2px; }
@@ -335,13 +337,13 @@ function getRegistrationPage(): string {
     .field .help { font-size: 12.5px; color: var(--ink-3); margin-top: 5px; }
     .input-wrap { position: relative; }
     .input-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
-    input[type=text], input[type=tel] { width: 100%; height: 46px; padding: 0 14px 0 40px; border: 1px solid #B6C0CB; border-radius: 8px; font: inherit; font-size: 16px; color: var(--ink); background: #fff; }
+    input[type=text], input[type=tel] { width: 100%; height: 46px; padding: 0 14px 0 40px; border: 1px solid #C3CCD6; border-radius: 8px; font: inherit; font-size: 16px; color: var(--ink); background: #fff; }
     input[type=text]:hover, input[type=tel]:hover { border-color: #7C8896; }
     input[type=text]:focus, input[type=tel]:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0, 86, 210, .18); }
     input:disabled { background: #F3F5F7; color: var(--ink-3); }
     .field label.consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--ink-2); cursor: pointer; font-weight: 400 !important; }
     .consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--blue); flex: none; }
-    .btn { width: 100%; height: 50px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; transition: background .15s; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .btn { width: 100%; height: 48px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; transition: background .15s; display: flex; align-items: center; justify-content: center; gap: 8px; }
     .btn:hover:not(:disabled) { background: var(--blue-dark); }
     .btn:disabled { background: #C8D0D9; cursor: not-allowed; }
     .spinner { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .5); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: none; }
@@ -349,7 +351,7 @@ function getRegistrationPage(): string {
     @keyframes spin { to { transform: rotate(360deg); } }
     .alert { display: none; margin-top: 14px; padding: 12px 14px; border-radius: 8px; font-size: 14px; background: var(--red-soft); color: #7A1D17; border: 1px solid #F3C4C0; }
     .alert.show { display: block; }
-    .fine { margin-top: 14px; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+    .fine { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); text-align: center; }
 
     /* ---------- success ---------- */
     .success { display: none; padding: 28px 24px 26px; text-align: center; }
@@ -510,9 +512,9 @@ function getRegistrationPage(): string {
       consent = $('consent'), btn = $('registerBtn'), btnLabel = $('btnLabel'),
       errorMsg = $('errorMsg'), successMsg = $('successMsg');
     const GRADIENTS = [
-      'linear-gradient(135deg,#0056D2,#4C8DF6)', 'linear-gradient(135deg,#7B3FE4,#B58BFF)',
-      'linear-gradient(135deg,#0F8B6D,#41C9A2)', 'linear-gradient(135deg,#D9480F,#FF8A4C)',
-      'linear-gradient(135deg,#C2255C,#F06595)', 'linear-gradient(135deg,#1C7ED6,#22B8CF)'
+      'linear-gradient(135deg,#00419E,#0056D2)', 'linear-gradient(135deg,#0B2E6B,#1F5FBF)',
+      'linear-gradient(135deg,#0056D2,#3F86E8)', 'linear-gradient(135deg,#123B7A,#2D6FD6)',
+      'linear-gradient(135deg,#00419E,#2A7DE1)', 'linear-gradient(135deg,#0A3A86,#0F8B9D)'
     ];
     const ICON_CLOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
     const ICON_BOOK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/></svg>';

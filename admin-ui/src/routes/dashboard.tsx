@@ -5,7 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/api/auth-context";
 import { adminApi, type Course, type Learner, type FailureCount } from "@/api/admin";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Stats } from "@/components/dashboard/Stats";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -104,8 +104,8 @@ function DashboardScreen() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      <div className="flex min-h-screen items-center justify-center bg-background" role="status" aria-label="Loading">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
       </div>
     );
   }
@@ -122,16 +122,16 @@ function DashboardScreen() {
       )}
       <Stats stats={stats} />
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold">Courses</h2>
+          <h2 className="text-lg font-bold">Courses</h2>
           <p className="text-sm text-muted-foreground">
             {courses.length} course{courses.length !== 1 ? "s" : ""} available for learners
           </p>
         </div>
         {canManage && (
           <Button onClick={() => setShowBuilder(true)}>
-            <Plus size={16} className="mr-2" />
+            <Plus size={16} />
             Create Course
           </Button>
         )}
@@ -140,13 +140,13 @@ function DashboardScreen() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {courses.length > 0 ? (
           courses.map((course) => (
-            <Card key={course.id} className="hover:bg-muted/50 transition-colors cursor-pointer" onClick={() => {
+            <Card key={course.id} className="cursor-pointer transition-all hover:border-primary/40 hover:shadow-md" onClick={() => {
               window.location.href = `${ROUTES.COURSES}`;
             }}>
               <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium">{course.title}</span>
-                  <Badge variant={course.status === "published" ? "default" : "outline"}>
+                <div className="mb-2 flex items-start justify-between gap-3">
+                  <span className="text-[15px] font-semibold leading-snug">{course.title}</span>
+                  <Badge variant={course.status === "published" ? "default" : "outline"} className="shrink-0">
                     {course.status}
                   </Badge>
                 </div>
@@ -159,12 +159,9 @@ function DashboardScreen() {
                   {course.description || "No description"}
                 </p>
                 <div className="mt-3 pt-3 border-t flex items-center justify-between">
-                  <Link to={ROUTES.COURSES} className="text-sm text-primary hover:underline">
+                  <Link to={ROUTES.COURSES} className="text-sm font-semibold text-primary hover:underline">
                     View details
                   </Link>
-                  <span className="text-xs text-muted-foreground">
-                    {course.lessonCount} lesson{course.lessonCount !== 1 ? "s" : ""}
-                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -172,24 +169,24 @@ function DashboardScreen() {
         ) : (
           <div className="col-span-full">
             <EmptyState>
-              No courses yet. <span className="cursor-pointer font-medium underline" onClick={() => setShowBuilder(true)}>Create your first course</span> to get started.
+              No courses yet. <span className="cursor-pointer font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setShowBuilder(true)}>Create your first course</span> to get started.
             </EmptyState>
           </div>
         )}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
-          <div className="card-header">
-            <h3 className="card-title">Recent Learners</h3>
-          </div>
+          <CardHeader>
+            <CardTitle>Recent Learners</CardTitle>
+          </CardHeader>
           <CardContent>
             {learnersQuery.data?.learners?.length ? (
               <div className="space-y-3">
                 {learnersQuery.data.learners.slice(0, 5).map((learner) => (
-                  <div key={learner.id} className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted/50 transition-colors">
+                  <div key={learner.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50">
                     <div>
-                      <div className="font-medium">{learner.name}</div>
+                      <div className="text-sm font-semibold">{learner.name}</div>
                       <div className="text-xs text-muted-foreground">{learner.course}</div>
                     </div>
                     <Badge variant="outline">{learner.status}</Badge>
@@ -203,19 +200,19 @@ function DashboardScreen() {
         </Card>
 
         <Card>
-          <div className="card-header">
-            <h3 className="card-title">Open Failures</h3>
-          </div>
+          <CardHeader>
+            <CardTitle>Open Failures</CardTitle>
+          </CardHeader>
           <CardContent>
             {failuresQuery.data?.failures?.length ? (
               <div className="space-y-3">
                 {failuresQuery.data.failures.slice(0, 5).map((failure) => (
-                  <div key={failure.id} className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted/50 transition-colors">
+                  <div key={failure.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50">
                     <div>
-                      <div className="font-medium">{failure.reasonCode}</div>
+                      <div className="text-sm font-semibold">{failure.reasonCode}</div>
                       <div className="text-xs text-muted-foreground">{failure.reason}</div>
                     </div>
-                    <Badge variant="destructive" className="text-xs">
+                    <Badge variant="destructive">
                       {failure.status}
                     </Badge>
                   </div>
