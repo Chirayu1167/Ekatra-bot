@@ -240,7 +240,7 @@ export type CourseUpdateInput = z.infer<typeof courseUpdateSchema>;
 
 // ---- Read models -------------------------------------------------------------------------
 
-export type CourseStatus = 'draft' | 'published';
+export type CourseStatus = 'draft' | 'published' | 'archived';
 
 export interface Course {
   id: number;

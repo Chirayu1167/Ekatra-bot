@@ -6,6 +6,7 @@ import type { Course, CourseItem, CourseLesson } from "@/api/admin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConsoleShell } from "@/components/console/console-shell";
+import { CourseImportCard } from "./microlearn-screens";
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, StatusBadge } from "./shared";
 
 function message(error: unknown): string {
@@ -66,6 +67,16 @@ export function CoursesScreen() {
   const removeCourse = useMutation({
     mutationFn: (id: number) => adminApi.courses.delete(id),
     onSuccess: async () => { setSelectedId(null); setScreenError(""); await refresh(); },
+    onError: (error) => setScreenError(message(error)),
+  });
+  const duplicateCourse = useMutation({
+    mutationFn: (id: number) => adminApi.courses.duplicate(id),
+    onSuccess: async ({ course }) => { setSelectedId(course.id); setScreenError(""); await refresh(); },
+    onError: (error) => setScreenError(message(error)),
+  });
+  const changeArchive = useMutation({
+    mutationFn: ({ id, archive }: { id: number; archive: boolean }) => archive ? adminApi.courses.archive(id) : adminApi.courses.unarchive(id),
+    onSuccess: refresh,
     onError: (error) => setScreenError(message(error)),
   });
   const changePublication = useMutation({
@@ -137,6 +148,8 @@ export function CoursesScreen() {
               {visible.map((course) => <CourseCard course={course} key={course.id} onSelect={() => { setSelectedId(course.id); setCreating(false); setScreenError(""); }} />)}
             </div>}
 
+      {canManage && <CourseImportCard />}
+
       {(creating || selectedId !== null) && (
         <section aria-label={creating ? "Create course form" : "Edit course"} className="space-y-5 rounded-lg border p-5">
           <div className="flex items-center justify-between gap-3">
@@ -172,6 +185,12 @@ export function CoursesScreen() {
                       label={selected.data.course.status === "published" ? "Unpublish course?" : "Publish course?"}
                       onConfirm={() => changePublication.mutate({ id: selectedId as number, publish: selected.data?.course.status !== "published" })}
                     >{selected.data.course.status === "published" ? "Unpublish" : "Publish"}</ConfirmDialog>
+                    <ConfirmDialog description="Creates an unpublished copy with all lessons, media and quizzes." label="Duplicate course?" onConfirm={() => duplicateCourse.mutate(selectedId as number)}>Duplicate</ConfirmDialog>
+                    <ConfirmDialog
+                      description={selected.data.course.status === "archived" ? "The course comes back as an unpublished draft." : "Hides the course from learners and registration. Nothing is deleted."}
+                      label={selected.data.course.status === "archived" ? "Unarchive course?" : "Archive course?"}
+                      onConfirm={() => changeArchive.mutate({ id: selectedId as number, archive: selected.data?.course.status !== "archived" })}
+                    >{selected.data.course.status === "archived" ? "Unarchive" : "Archive"}</ConfirmDialog>
                     <ConfirmDialog description="The server will prevent deletion when this course has dependent records." label="Delete course?" onConfirm={() => removeCourse.mutate(selectedId as number)}>Delete</ConfirmDialog>
                   </div>
                   <div className="space-y-4">

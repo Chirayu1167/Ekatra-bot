@@ -19,6 +19,7 @@ unmounted or land in this list behind auth.
 | `GET /register/courses`          | none (catalog)                                                                  | Published courses of `?org=` (else `default`); unknown org → 404.                                                                                                                                                                                              |
 | `POST /register`                 | rate-limited (20/hr/IP, 3/hr/phone, in-memory)                                  | 8kb JSON body bound. Creates pending enrollment only; sends nothing.                                                                                                                                                                                           |
 | `GET /certificates/:file`        | capability URL (256-bit HMAC code)                                              | Unguessable code IS the credential. Never accepts an admin key (format mismatch → 404).                                                                                                                                                                        |
+| `GET /verify/:code`              | capability URL (signed certificate code)                                        | Public certificate verification page (`?format=json` for machines). Shows name, course, date and code only; never a phone. Unknown or malformed code → 404. |
 | `POST /webhooks/whatsapp`        | Twilio signature (`X-Twilio-Signature` over exact public URL + raw form fields) | 32kb form bound. Missing/invalid → 403 with zero processing, zero DB change, zero sends. Durable accept only: stores the event idempotently, enqueues work, returns 200; the worker replies later. In `production`, boot refuses to start with validation off. |
 | `POST /webhooks/whatsapp/status` | Twilio signature (same)                                                         | Delivery callbacks: signed, deduped by state, monotonic (no regression). Unknown sids/statuses acked without effect.                                                                                                                                           |
 
@@ -81,3 +82,18 @@ inline script). CORS off by default; allow-list via `CORS_ORIGINS`. Bodies bound
 
 Phones masked to last 4 (`***3210`); message bodies never logged; no `Authorization` headers,
 API keys, or Twilio tokens in logs (see `maskPhone` in `src/logger.ts`).
+
+## MicroLearn parity routes (admin, all `manage-users` unless noted)
+
+| Route | Notes |
+| --- | --- |
+| `POST /admin/courses/import` | CSV → draft course. All-or-nothing; `dryRun: true` validates only. 422 lists per-line problems. |
+| `POST /admin/courses/:id/duplicate` | Copy lessons, media and quizzes into a new draft. |
+| `POST /admin/courses/:id/archive`, `POST …/unarchive` | Hide a course without deleting it; unarchive returns it as a draft. |
+| `GET /admin/templates/course.csv`, `GET /admin/templates/learners.csv` | CSV templates. |
+| `POST /admin/learners/import` | Learner CSV (`name,phone,cohort`). Needs `consent: true` unless `dryRun`. |
+| `GET/POST /admin/cohorts`, `GET/PATCH/DELETE /admin/cohorts/:id` | Cohorts. Reads: any admin role. Phones are always masked. |
+| `POST /admin/cohorts/:id/members`, `DELETE …/members/:memberId` | Add (needs `consent: true`) or remove members. |
+| `POST /admin/cohorts/:id/enroll` | Create pending enrollments for a published course; skips opted-out and busy learners. |
+| `GET /admin/cohorts/:id/export.csv` | Masked-phone export. |
+| `GET /admin/summary` (any admin role) | Live staff overview and analytics; rates are `null` when there is no data. |

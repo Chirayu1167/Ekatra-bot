@@ -61,7 +61,7 @@ export function makeAuditor(auth: AdminAuthService) {
   };
 }
 
-const statusFilter = z.enum(['draft', 'published']);
+const statusFilter = z.enum(['draft', 'published', 'archived']);
 
 const wallTime = z
   .string()
@@ -221,7 +221,7 @@ export function createAdminController({
       let status: z.infer<typeof statusFilter> | undefined;
       if (raw !== undefined) {
         const parsed = statusFilter.safeParse(raw);
-        if (!parsed.success) throw new BadRequestError('status must be "draft" or "published"');
+        if (!parsed.success) throw new BadRequestError('status must be "draft", "published" or "archived"');
         status = parsed.data;
       }
       res.json({ courses: await courses.listCourses(orgId(req), status ? { status } : {}) });

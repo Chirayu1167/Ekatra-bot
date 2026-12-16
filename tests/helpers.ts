@@ -14,6 +14,8 @@ import { OrganisationsService } from '../src/services/organisations.service';
 import { InboundEventService } from '../src/services/inboundEvents.service';
 import { JobService } from '../src/services/jobs.service';
 import { OutboundService } from '../src/services/outbound.service';
+import { PeopleService } from '../src/services/people.service';
+import { DashboardService } from '../src/services/dashboard.service';
 import { SchedulerService } from '../src/services/scheduler.service';
 import { DeadLetterService } from '../src/services/deadLetters.service';
 import { drainJobs, type ProcessorDeps } from '../src/worker/processor';
@@ -128,6 +130,8 @@ export async function buildHarness(options: HarnessOptions) {
         certificates,
         inbound,
         outbound,
+        people: new PeopleService(db),
+        dashboard: new DashboardService(db),
         schedules: new SchedulerService(db),
         deadLetters: new DeadLetterService(db, outbound, jobs, optOuts, enrollments, courses),
         mediaDir: options.mediaDir,

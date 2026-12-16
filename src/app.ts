@@ -11,7 +11,7 @@ import { createWhatsAppRouter } from './routes/whatsapp';
 import { createStatusCallbackRouter } from './routes/statusCallback';
 import type { StatusCallbackControllerDeps } from './controllers/statusCallback.controller';
 import { createRegistrationRouter } from './routes/registration';
-import { createCertificatesRouter } from './routes/certificates';
+import { createCertificatesRouter, createVerifyRouter } from './routes/certificates';
 import type { CertificateService } from './services/certificate.service';
 import type { LearnerService } from './services/learner.service';
 import type { OptOutService } from './services/optout.service';
@@ -40,6 +40,7 @@ export const ROUTE_INVENTORY: { method: string; path: string; protection: string
   { method: 'GET', path: '/register/courses', protection: 'public:catalog' },
   { method: 'POST', path: '/register', protection: 'public:rate-limited' },
   { method: 'GET', path: '/certificates/:file', protection: 'public:capability-url' },
+  { method: 'GET', path: '/verify/:code', protection: 'public:capability-url' },
   { method: 'POST', path: '/webhooks/whatsapp', protection: 'twilio-signature' },
   { method: 'POST', path: '/webhooks/whatsapp/status', protection: 'twilio-signature' },
   { method: 'GET', path: '/admin/courses', protection: 'admin:role' },
@@ -91,6 +92,23 @@ export const ROUTE_INVENTORY: { method: string; path: string; protection: string
   { method: 'GET', path: '/admin/certificates', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/certificates/:id/resend', protection: 'admin:manage-users' },
   { method: 'GET', path: '/admin/schedule-preview', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/import', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/templates/course.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/templates/learners.csv', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/duplicate', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/archive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/unarchive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/import', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts', protection: 'admin:learner-read' },
+  { method: 'POST', path: '/admin/cohorts', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts/:id', protection: 'admin:learner-read' },
+  { method: 'PATCH', path: '/admin/cohorts/:id', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/cohorts/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/cohorts/:id/members', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/cohorts/:id/members/:memberId', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/cohorts/:id/enroll', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts/:id/export.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/summary', protection: 'admin:learner-read' },
   // GET /media/* is static middleware (public by design), not a route layer: see inventory doc.
 ];
 
@@ -241,6 +259,8 @@ export function createApp(deps: AppDeps): Express {
 
   // Public, but only reachable with the signed code sent to the learner on completion.
   if (deps.certificates) app.use('/certificates', createCertificatesRouter(deps.certificates));
+  // Public verification page for a certificate code (name, course, date only; never a phone).
+  if (deps.certificates) app.use('/verify', createVerifyRouter(deps.certificates));
 
   app.use(
     '/webhooks/whatsapp',

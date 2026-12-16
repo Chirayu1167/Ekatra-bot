@@ -18,6 +18,9 @@ import type { CertificateService } from '../services/certificate.service';
 import type { BroadcastService } from '../services/broadcast.service';
 import { createCourseAudioUploadController } from '../controllers/courseMedia.controller';
 import { createBroadcastController } from '../controllers/broadcast.controller';
+import { createMicrolearnController } from '../controllers/microlearn.controller';
+import type { PeopleService } from '../services/people.service';
+import type { DashboardService } from '../services/dashboard.service';
 
 export interface AdminRouterOptions {
   db: PgDb;
@@ -38,6 +41,10 @@ export interface AdminRouterOptions {
   outbound?: OutboundService;
   /** Consent-checked broadcast service. Omit to leave broadcast routes unmounted. */
   broadcasts?: BroadcastService;
+  /** Cohorts + learner CSV import (ported from MicroLearn). Omit to leave those routes off. */
+  people?: PeopleService;
+  /** Staff overview aggregate. Omit to leave /admin/summary off. */
+  dashboard?: DashboardService;
   /** Publicly served media folder used for course audio uploads. */
   mediaDir?: string;
   /** Public HTTPS origin used to construct Twilio-fetchable media URLs. */
@@ -66,6 +73,8 @@ export function createAdminRouter({
   inbound,
   outbound,
   broadcasts,
+  people,
+  dashboard,
   mediaDir,
   publicBaseUrl,
   bootstrapKey,
@@ -92,6 +101,14 @@ export function createAdminRouter({
   );
 
   // Courses & lessons: every admin role, tenant-scoped.
+  const m = createMicrolearnController({ auth, courses, people, dashboard });
+  // Static course paths must precede '/courses/:id'.
+  router.post('/courses/import', manageUsers, m.importCourse);
+  router.get('/templates/course.csv', manageUsers, m.courseTemplate);
+  router.get('/templates/learners.csv', manageUsers, m.learnersTemplate);
+  router.post('/courses/:id/duplicate', manageUsers, m.duplicateCourse);
+  router.post('/courses/:id/archive', manageUsers, m.archiveCourse);
+  router.post('/courses/:id/unarchive', manageUsers, m.unarchiveCourse);
   router.get('/courses', c.listCourses);
   router.post('/courses', manageUsers, c.createCourse);
   router.get('/courses/:id', c.getCourse);
@@ -134,6 +151,22 @@ export function createAdminRouter({
 
   // Audit log: platform_admin (all or ?org=) + org_admin (own org).
   router.get('/audit', requireRole('platform_admin', 'org_admin'), c.listAudit);
+
+  // Cohorts, learner CSV import and the staff overview. Reads: every admin role.
+  const readPeople = requireRole('platform_admin', 'org_admin', 'instructor');
+  if (people) {
+    router.post('/learners/import', manageUsers, m.importLearners);
+    router.get('/cohorts', readPeople, m.listCohorts);
+    router.post('/cohorts', manageUsers, m.createCohort);
+    router.get('/cohorts/:id', readPeople, m.getCohort);
+    router.patch('/cohorts/:id', manageUsers, m.updateCohort);
+    router.delete('/cohorts/:id', manageUsers, m.deleteCohort);
+    router.post('/cohorts/:id/members', manageUsers, m.addMembers);
+    router.delete('/cohorts/:id/members/:memberId', manageUsers, m.removeMember);
+    router.post('/cohorts/:id/enroll', manageUsers, m.enrollCohort);
+    router.get('/cohorts/:id/export.csv', manageUsers, m.exportCohort);
+  }
+  if (dashboard) router.get('/summary', readPeople, m.summary);
 
   // ---- Session (any authenticated admin) ----------------------------------------------
 

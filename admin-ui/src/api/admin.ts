@@ -3,7 +3,7 @@ import { request } from './client';
 export type AdminRole = 'platform_admin' | 'org_admin' | 'instructor';
 export const MAX_BROADCAST_RECIPIENTS = 500;
 export type EnrollmentStatus = 'pending' | 'active' | 'paused' | 'completed';
-export type CourseStatus = 'draft' | 'published';
+export type CourseStatus = 'draft' | 'published' | 'archived';
 
 export interface AdminSession {
   id: number | null;
@@ -206,6 +206,98 @@ export interface BroadcastStatus {
   skipped: number;
 }
 
+export interface CohortSummary {
+  id: number;
+  name: string;
+  description: string;
+  memberCount: number;
+  createdAt: string;
+}
+export interface CohortMember {
+  id: number;
+  phone: string;
+  name: string;
+  addedAt: string;
+  optedOut: boolean;
+}
+export interface CohortDetail extends CohortSummary {
+  members: CohortMember[];
+}
+export interface CohortEnrollResult {
+  total: number;
+  enrolled: number;
+  alreadyEnrolled: number;
+  skippedOptedOut: number;
+  skippedActiveCourse: number;
+}
+export interface LearnerImportPreview {
+  valid?: number;
+  cohorts?: string[];
+  rejected?: Array<{ line: number; value: string; reason: string }>;
+  rejectedCount?: number;
+}
+export interface LearnerImportResult {
+  total: number;
+  imported: number;
+  alreadyInCohort: number;
+  cohortsCreated: number;
+  rejected: Array<{ line: number; value: string; reason: string }>;
+}
+export interface DashboardSummary {
+  generatedAt: string;
+  courses: { total: number; published: number; draft: number; archived: number };
+  enrollments: {
+    total: number;
+    pending: number;
+    active: number;
+    paused: number;
+    completed: number;
+    learners: number;
+    completionRate: number | null;
+  };
+  certificatesIssued: number;
+  cohorts: number;
+  optedOut: number;
+  quiz: { answers: number; correct: number; correctRate: number | null };
+  messages: {
+    windowDays: number;
+    total: number;
+    sent: number;
+    delivered: number;
+    read: number;
+    failed: number;
+    deliveryRate: number | null;
+  };
+  perCourse: Array<{
+    courseId: number;
+    title: string;
+    status: string;
+    lessons: number;
+    enrolled: number;
+    active: number;
+    completed: number;
+    completionRate: number | null;
+    averageProgress: number | null;
+  }>;
+  daily: Array<{ date: string; started: number; completed: number }>;
+}
+
+/** Download an authenticated CSV (template/export) through the browser. */
+export async function downloadCsv(path: string, filename: string): Promise<void> {
+  const { getApiKey } = await import('./session');
+  const token = getApiKey();
+  const response = await fetch(`${import.meta.env.VITE_API_BASE ?? ''}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) throw new Error('The download failed. Please try again.');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function queryString(values: Record<string, string | number | boolean | undefined>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
@@ -240,6 +332,17 @@ export const adminApi = {
         body: JSON.stringify(body),
       }),
     delete: (id: number) => request<void>(`/admin/courses/${id}`, { method: 'DELETE' }),
+    duplicate: (id: number) =>
+      request<{ course: Course }>(`/admin/courses/${id}/duplicate`, { method: 'POST' }),
+    archive: (id: number) =>
+      request<{ course: Course }>(`/admin/courses/${id}/archive`, { method: 'POST' }),
+    unarchive: (id: number) =>
+      request<{ course: Course }>(`/admin/courses/${id}/unarchive`, { method: 'POST' }),
+    importCsv: (body: { csv: string; title: string; description?: string; dryRun?: boolean }) =>
+      request<{ course?: Course; valid?: boolean; lessons?: number }>('/admin/courses/import', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     publish: (id: number) =>
       request<{ course: Course }>(`/admin/courses/${id}/publish`, { method: 'POST' }),
     unpublish: (id: number) =>
@@ -272,6 +375,40 @@ export const adminApi = {
     deleteSchedule: (id: number) =>
       request<void>(`/admin/courses/${id}/schedule`, { method: 'DELETE' }),
   },
+  cohorts: {
+    list: () => request<{ cohorts: CohortSummary[] }>('/admin/cohorts'),
+    get: (id: number) => request<{ cohort: CohortDetail }>(`/admin/cohorts/${id}`),
+    create: (body: { name: string; description?: string }) =>
+      request<{ cohort: CohortDetail }>('/admin/cohorts', { method: 'POST', body: JSON.stringify(body) }),
+    remove: (id: number) => request<void>(`/admin/cohorts/${id}`, { method: 'DELETE' }),
+    addMembers: (
+      id: number,
+      body: { contacts: Array<{ phone: string; name?: string }>; defaultCountryCode?: string; consent: true },
+    ) =>
+      request<{ added: number; alreadyMembers: number; rejected: Array<{ index: number; reason: string }> }>(
+        `/admin/cohorts/${id}/members`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    removeMember: (id: number, memberId: number) =>
+      request<void>(`/admin/cohorts/${id}/members/${memberId}`, { method: 'DELETE' }),
+    enroll: (id: number, body: { courseId: number; consent: true }) =>
+      request<{ result: CohortEnrollResult }>(`/admin/cohorts/${id}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    importLearners: (body: {
+      csv: string;
+      defaultCountryCode?: string;
+      cohortId?: number;
+      consent?: true;
+      dryRun?: boolean;
+    }) =>
+      request<LearnerImportPreview & { result?: LearnerImportResult }>('/admin/learners/import', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  },
+  summary: () => request<{ summary: DashboardSummary }>('/admin/summary'),
   learners: {
     list: (
       params: {

@@ -4,6 +4,7 @@ import type { Logger } from '../logger';
 import { silentLogger } from '../logger';
 import { PG_BASELINE_SQL } from './pgSchema';
 import { PHASE3_DELIVERY_SQL, PHASE3_ITEM_SENT_SQL } from './phase3Schema';
+import { MICROLEARN_PARITY_SQL } from './microlearnSchema';
 
 export interface PgMigration {
   version: number;
@@ -154,6 +155,11 @@ export const PG_MIGRATIONS: readonly PgMigration[] = [
     version: 9,
     name: 'broadcast-audience-and-bot-consent-source',
     sql: BROADCAST_AUDIENCE_SQL,
+  },
+  {
+    version: 10,
+    name: 'microlearn-parity-archive-and-cohorts',
+    sql: MICROLEARN_PARITY_SQL,
   },
 ];
 

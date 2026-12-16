@@ -102,3 +102,20 @@
 - Fixed: migration v9 widens `consent_source` CHECK to allow `whatsapp_bot` (starting a course from chat violated the old constraint).
 - Removed the duplicate legacy `/admin/broadcast` endpoint and "Broadcast" screen (it bypassed the window/template and never delivered reliably).
 - New `GET /admin/broadcasts/audience?courseId=` counts; limit raised to 500 per broadcast.
+
+## MicroLearn parity — features ported from MicroLearn
+
+New in Ekatra (migration v10, `src/db/microlearnSchema.ts`):
+
+- **Course duplicate** (`POST /admin/courses/:id/duplicate`): copies lessons, media and quizzes (answer keys + explanations) into a new draft.
+- **Course archive / unarchive**: new `archived` course status; hidden from learners and registration, nothing deleted.
+- **Course CSV import** (`POST /admin/courses/import`, template at `/admin/templates/course.csv`): one row per lesson with optional media and quiz; all-or-nothing, `dryRun` check, per-line errors.
+- **Cohorts** (`/admin/cohorts…`): named learner groups per organisation, add/remove members, masked-phone CSV export, enroll a whole cohort in a published course (skips opted-out learners and learners with an active course; nobody is messaged).
+- **Learner CSV import** (`POST /admin/learners/import`, template at `/admin/templates/learners.csv`): `name,phone,cohort`, default country code, duplicate/invalid-row reporting, requires an explicit consent attestation (recorded per member and in the audit log).
+- **Public certificate verification** (`GET /verify/:code`, `?format=json`): shows name, course, date, code; never a phone number.
+- **Staff analytics** (`GET /admin/summary`): live totals, completion/quiz/delivery rates (`null` when there is no data), per-course table and a 14-day trend.
+- **Admin console**: new Cohorts and Analytics pages; Duplicate/Archive buttons and CSV import on Courses; CSV templates download.
+
+Tests: `tests/microlearn.parity.test.ts`; `tests/ingress.test.ts` route inventory and `docs/route-inventory.md` updated.
+
+Not ported (needs architecture changes or a different platform): Telegram and web learner channels, the visual flow builder, human-handoff inbox, Meta template management, Stripe, Supabase auth/edge functions.

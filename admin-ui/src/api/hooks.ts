@@ -6,7 +6,7 @@ export function useSession() {
   return useAuth().session;
 }
 
-export function useCourses(status?: "draft" | "published", organization?: string) {
+export function useCourses(status?: "draft" | "published" | "archived", organization?: string) {
   return useQuery({
     queryKey: ["courses", organization, status],
     queryFn: () => adminApi.courses.list(status),

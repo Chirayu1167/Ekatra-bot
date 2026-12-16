@@ -1,5 +1,7 @@
 import dotenv from 'dotenv';
 import { createApp } from './app';
+import { PeopleService } from './services/people.service';
+import { DashboardService } from './services/dashboard.service';
 import {
   assertProductionIngress,
   ConfigError,
@@ -71,6 +73,8 @@ const optOuts = new OptOutService(db, env.OPTOUT_HASH_SECRET, env.OPTOUT_HASH_SE
 const broadcasts = new BroadcastService(db, optOuts, inbound, outbound, jobs, env.TWILIO_CONTENT_SID_BROADCAST);
 // Dead-letter scope needs the same stores the worker uses (no sending here).
 const deadLetters = new DeadLetterService(db, outbound, jobs, optOuts, enrollments, courses);
+const people = new PeopleService(db);
+const dashboard = new DashboardService(db);
 
 // NOTE: the API process never sends WhatsApp messages and never runs the bot:
 // the webhook only accepts inbound events durably (see whatsapp.controller) and
@@ -125,6 +129,8 @@ async function buildApp() {
         inbound,
         outbound,
         broadcasts,
+        people,
+        dashboard,
         schedules,
         deadLetters,
         mediaDir: env.MEDIA_DIR,

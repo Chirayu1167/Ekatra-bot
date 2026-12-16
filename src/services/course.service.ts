@@ -227,6 +227,39 @@ export class CourseService {
     return this.mustGetDetail(orgId, id);
   }
 
+  /**
+   * Copy a course (lessons, media, quizzes with their answer keys and explanations) into a new
+   * unpublished draft. The original and its learners are never touched. Ported from MicroLearn.
+   */
+  async duplicateCourse(orgId: number, id: number): Promise<CourseDetail> {
+    const source = await this.getCourseDetail(orgId, id);
+    if (!source) throw new NotFoundError('Course not found');
+    const prefix = 'Copy of ';
+    const title = `${prefix}${source.title}`.slice(0, LIMITS.courseTitleMax).trimEnd();
+    return this.createCourse(orgId, {
+      title,
+      description: source.description,
+      lessons: source.lessons.map((lesson) => ({ title: lesson.title, items: lesson.items })),
+    });
+  }
+
+  /**
+   * Hide a course from learners and registration while keeping it, its learners and its
+   * certificates. The safe alternative to deleting a course that has been taken. Idempotent.
+   */
+  async archive(orgId: number, id: number): Promise<CourseDetail> {
+    await this.mustGetCourse(orgId, id);
+    await this.setStatus(id, 'archived');
+    return this.mustGetDetail(orgId, id);
+  }
+
+  /** Bring an archived course back as an unpublished draft. A no-op for non-archived courses. */
+  async unarchive(orgId: number, id: number): Promise<CourseDetail> {
+    const course = await this.mustGetCourse(orgId, id);
+    if (course.status === 'archived') await this.setStatus(id, 'draft');
+    return this.mustGetDetail(orgId, id);
+  }
+
   async deleteCourse(orgId: number, id: number): Promise<void> {
     await this.mustGetCourse(orgId, id);
     if (await this.hasEnrollments(id)) {

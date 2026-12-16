@@ -21,6 +21,8 @@ import { OptOutService } from '../src/services/optout.service';
 import { InboundEventService } from '../src/services/inboundEvents.service';
 import { JobService } from '../src/services/jobs.service';
 import { OutboundService } from '../src/services/outbound.service';
+import { PeopleService } from '../src/services/people.service';
+import { DashboardService } from '../src/services/dashboard.service';
 import { SchedulerService } from '../src/services/scheduler.service';
 import { DeadLetterService } from '../src/services/deadLetters.service';
 import { BroadcastService } from '../src/services/broadcast.service';
@@ -52,6 +54,7 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'GET', path: '/register/courses', protection: 'public:catalog' },
   { method: 'POST', path: '/register', protection: 'public:rate-limited' },
   { method: 'GET', path: '/certificates/:file', protection: 'public:capability-url' },
+  { method: 'GET', path: '/verify/:code', protection: 'public:capability-url' },
   { method: 'POST', path: '/webhooks/whatsapp', protection: 'twilio-signature' },
   { method: 'POST', path: '/webhooks/whatsapp/status', protection: 'twilio-signature' },
   { method: 'GET', path: '/admin/courses', protection: 'admin:role' },
@@ -103,6 +106,24 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'GET', path: '/admin/certificates', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/certificates/:id/resend', protection: 'admin:manage-users' },
   { method: 'GET', path: '/admin/schedule-preview', protection: 'admin:manage-users' },
+  // MicroLearn parity features
+  { method: 'POST', path: '/admin/courses/import', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/templates/course.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/templates/learners.csv', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/duplicate', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/archive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/unarchive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/import', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts', protection: 'admin:learner-read' },
+  { method: 'POST', path: '/admin/cohorts', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts/:id', protection: 'admin:learner-read' },
+  { method: 'PATCH', path: '/admin/cohorts/:id', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/cohorts/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/cohorts/:id/members', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/cohorts/:id/members/:memberId', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/cohorts/:id/enroll', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/cohorts/:id/export.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/summary', protection: 'admin:learner-read' },
   // /media is middleware-served static (no route layer): covered by HTTP assertions below.
 ];
 
@@ -163,6 +184,8 @@ describe('route inventory', () => {
           new OutboundService(db),
           new JobService(db),
         ),
+        people: new PeopleService(db),
+        dashboard: new DashboardService(db),
         schedules: new SchedulerService(db),
         deadLetters: new DeadLetterService(
           db,

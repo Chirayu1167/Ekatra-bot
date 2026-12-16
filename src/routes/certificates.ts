@@ -86,3 +86,68 @@ export function createCertificatesRouter(certs: CertificateService): Router {
   });
   return router;
 }
+
+const verifyPage = (inner: string, title: string) => `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title>
+<style>:root{--blue:#0056D2;--ink:#0F1114;--muted:#6A7380;--ok:#1B7F3B;--bad:#B3261E}
+*{box-sizing:border-box}body{font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#F0F6FF;margin:0;padding:24px;color:var(--ink)}
+.c{max-width:560px;margin:8vh auto 0;background:#fff;border:1px solid #CFE0FB;border-radius:12px;padding:32px;text-align:center}
+.b{font-size:13px;font-weight:800;letter-spacing:.3em;color:var(--blue)}h1{font-size:22px;margin:14px 0 6px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.n{font-family:Georgia,serif;font-size:26px;font-weight:bold;margin:14px 0 4px}
+.t{font-size:18px;font-weight:700;color:var(--blue)}.m{color:var(--muted);font-size:13px;margin-top:16px}
+@media(prefers-color-scheme:dark){body{background:#0F1114;color:#EEF2F7}.c{background:#171A1F;border-color:#2A3038}.ok{color:#5BD07F}.bad{color:#FF8A80}.t,.b{color:#7FB0FF}}
+</style></head><body><div class="c"><div class="b">EKATRA</div>${inner}</div></body></html>`;
+
+/**
+ * Public certificate verification (ported from MicroLearn's `/verify/$code`). Shows the
+ * learner's name, course, issue date and code, and never the phone number or any internal id.
+ * `?format=json` (or `Accept: application/json`) returns the same facts for machines.
+ * Only a code carrying a valid signature is looked up; anything else is a flat "not valid".
+ */
+export function createVerifyRouter(certs: CertificateService): Router {
+  const router = Router();
+  router.get('/:code', async (req, res) => {
+    const code = String(req.params['code'] ?? '');
+    const wantsJson = req.query['format'] === 'json' || req.accepts(['html', 'json']) === 'json';
+    const cert = await certs.getByCode(code);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    if (!cert) {
+      if (wantsJson) res.status(404).json({ valid: false });
+      else
+        res
+          .status(404)
+          .type('html')
+          .send(
+            verifyPage(
+              '<h1 class="bad">Certificate not valid</h1><p class="m">We could not find a certificate with this code. Check the code and try again.</p>',
+              'Certificate not valid',
+            ),
+          );
+      return;
+    }
+    if (wantsJson) {
+      res.json({
+        valid: true,
+        code: cert.code,
+        learnerName: cert.learnerName,
+        courseTitle: cert.courseTitle,
+        issuedAt: cert.issuedAt,
+      });
+      return;
+    }
+    res
+      .status(200)
+      .type('html')
+      .send(
+        verifyPage(
+          `<h1 class="ok">Certificate verified ✓</h1><div class="m">This certifies that</div><div class="n">${esc(cert.learnerName)}</div>
+<div class="m">completed the course</div><div class="t">${esc(cert.courseTitle)}</div>
+<div class="m">Issued ${esc(dateOf(cert.issuedAt))} · Certificate ID ${esc(cert.code)}</div>
+<div class="m">${esc(NOTE)}</div>`,
+          'Certificate verified',
+        ),
+      );
+  });
+  return router;
+}
