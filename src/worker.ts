@@ -253,6 +253,11 @@ async function main(): Promise<void> {
           logger.info('scheduler.tick', { ...result, worker: workerId });
         }
       }
+      // Scheduled broadcasts whose time has come (safe with several workers; see queueDue).
+      const due = await processor.broadcasts?.queueDue();
+      if (due && (due.queued > 0 || due.failed > 0)) {
+        logger.info('broadcast.scheduled.queued', { ...due, worker: workerId });
+      }
       await heartbeat();
       // Export queue depth + heartbeat age for Prometheus scraping.
       try {

@@ -8,11 +8,17 @@ import { BROADCAST_ENROLLMENT_STATUSES, MAX_BROADCAST_RECIPIENTS } from '../serv
 import { orgId } from './admin.controller';
 
 const previewBody = z.object({
-  audience: z.enum(['course', 'numbers', 'all_learners']).optional(),
+  audience: z.enum(['course', 'numbers', 'all_learners', 'cohort']).optional(),
   courseId: z.number().int().positive().optional(),
+  cohortId: z.number().int().positive().optional(),
   statuses: z.array(z.enum(BROADCAST_ENROLLMENT_STATUSES)).max(BROADCAST_ENROLLMENT_STATUSES.length).optional(),
   message: z.string().trim().min(1).max(1024),
   phoneNumbers: z.array(z.string().max(64)).max(MAX_BROADCAST_RECIPIENTS).default([]),
+});
+
+const sendBody = previewBody.extend({
+  /** ISO time in the future. Omit to send right away. */
+  sendAt: z.string().datetime({ offset: true }).optional(),
 });
 
 function idParam(req: Request): number {
@@ -55,6 +61,38 @@ export function createBroadcastController({
         `broadcast:${result.id} accepted:${result.acceptedCount} rejected:${result.rejected.reduce((sum, item) => sum + item.count, 0)}`,
       );
       res.status(201).json(result);
+    }) satisfies RequestHandler,
+
+    send: (async (req, res) => {
+      const parsed = sendBody.safeParse(req.body);
+      if (!parsed.success) {
+        throw new BadRequestError(
+          `Provide a message (up to 1024 characters), choose who receives it, and keep manual numbers to ${MAX_BROADCAST_RECIPIENTS} or fewer. A send time must be an ISO date-time.`,
+        );
+      }
+      const { sendAt, ...rest } = parsed.data;
+      const result = await broadcasts.send({
+        orgId: orgId(req),
+        actorId: principal(req).userId,
+        ...rest,
+        ...(sendAt && { sendAt: new Date(sendAt) }),
+      });
+      await audit(
+        req,
+        result.status === 'scheduled' ? 'broadcast.schedule' : 'broadcast.send',
+        `broadcast:${result.id} accepted:${result.acceptedCount}${result.scheduledFor ? ` at:${result.scheduledFor}` : ''}`,
+      );
+      res.status(201).json(result);
+    }) satisfies RequestHandler,
+
+    list: (async (req, res) => {
+      res.json({ broadcasts: await broadcasts.list(orgId(req)) });
+    }) satisfies RequestHandler,
+
+    cancel: (async (req, res) => {
+      await broadcasts.cancel(orgId(req), idParam(req));
+      await audit(req, 'broadcast.cancel', `broadcast:${idParam(req)}`);
+      res.json({ cancelled: true });
     }) satisfies RequestHandler,
 
     audience: (async (req, res) => {

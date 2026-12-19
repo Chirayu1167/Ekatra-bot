@@ -97,3 +97,4 @@ API keys, or Twilio tokens in logs (see `maskPhone` in `src/logger.ts`).
 | `POST /admin/cohorts/:id/enroll` | Create pending enrollments for a published course; skips opted-out and busy learners. |
 | `GET /admin/cohorts/:id/export.csv` | Masked-phone export. |
 | `GET /admin/summary` (any admin role) | Live staff overview and analytics; rates are `null` when there is no data. |
+| `GET /admin/broadcasts`, `POST /admin/broadcasts/send`, `POST /admin/broadcasts/:id/cancel` | History; one-step send (now, or `sendAt` for later); cancel a scheduled broadcast. Audiences: course, cohort, all learners, numbers. `{name}` / `{first_name}` are filled per learner. |

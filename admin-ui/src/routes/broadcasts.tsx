@@ -3,7 +3,7 @@
 import * as React from "react";
 import ExcelJS from "exceljs";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   adminApi,
   MAX_BROADCAST_RECIPIENTS,
@@ -11,6 +11,7 @@ import {
   type BroadcastEnrollmentStatus,
   type BroadcastPreview,
   type BroadcastRejectionReason,
+  type BroadcastSendResult,
 } from "@/api/admin";
 import { useAuth } from "@/api/auth-context";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ const REJECTION_LABELS: Record<BroadcastRejectionReason, string> = {
 
 const AUDIENCE_OPTIONS: Array<{ value: BroadcastAudience; title: string; hint: string }> = [
   { value: "course", title: "Learners of a course", hint: "Everyone who registered for the selected course." },
+  { value: "cohort", title: "A cohort", hint: "A saved group of learners (see Cohorts)." },
   { value: "all_learners", title: "All registered learners", hint: "Everyone registered in any course." },
   { value: "numbers", title: "Specific numbers only", hint: "Type or import any numbers, registered or not." },
 ];
@@ -88,6 +90,13 @@ function BroadcastsScreen() {
   const canManage = session?.role === "org_admin" || session?.role === "platform_admin";
   const [audience, setAudience] = React.useState<BroadcastAudience>("course");
   const [courseId, setCourseId] = React.useState("");
+  const [cohortId, setCohortId] = React.useState("");
+  const [sendWhen, setSendWhen] = React.useState<"now" | "later">("now");
+  const [sendAtLocal, setSendAtLocal] = React.useState("");
+  const [sendConfirm, setSendConfirm] = React.useState(false);
+  const [sendResult, setSendResult] = React.useState<BroadcastSendResult | null>(null);
+  const messageRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const client = useQueryClient();
   const [statuses, setStatuses] = React.useState<BroadcastEnrollmentStatus[]>(
     STATUS_OPTIONS.map((option) => option.value),
   );
@@ -105,7 +114,18 @@ function BroadcastsScreen() {
     queryFn: () => adminApi.courses.list("published"),
     enabled: canManage,
   });
-  const usesRoster = audience !== "numbers";
+  const cohorts = useQuery({
+    queryKey: ["cohorts"],
+    queryFn: adminApi.cohorts.list,
+    enabled: canManage && audience === "cohort",
+  });
+  const history = useQuery({
+    queryKey: ["broadcast-history"],
+    queryFn: adminApi.broadcasts.list,
+    enabled: canManage,
+    refetchInterval: 15000,
+  });
+  const usesRoster = audience === "course" || audience === "all_learners";
   const rosterCourseId = audience === "course" && courseId ? Number(courseId) : undefined;
   const counts = useQuery({
     queryKey: ["broadcast-audience", audience, rosterCourseId ?? null],
@@ -131,6 +151,7 @@ function BroadcastsScreen() {
       adminApi.broadcasts.preview({
         audience,
         courseId: courseId ? Number(courseId) : undefined,
+        ...(audience === "cohort" && cohortId ? { cohortId: Number(cohortId) } : {}),
         statuses: usesRoster ? statuses : undefined,
         message: message.trim(),
         phoneNumbers,
@@ -148,6 +169,36 @@ function BroadcastsScreen() {
       setConfirming(false);
     },
   });
+  const sendMutation = useMutation({
+    mutationFn: () =>
+      adminApi.broadcasts.send({
+        audience,
+        courseId: courseId ? Number(courseId) : undefined,
+        ...(audience === "cohort" && cohortId ? { cohortId: Number(cohortId) } : {}),
+        statuses: usesRoster ? statuses : undefined,
+        message: message.trim(),
+        phoneNumbers,
+        ...(sendWhen === "later" && sendAtLocal ? { sendAt: new Date(sendAtLocal).toISOString() } : {}),
+      }),
+    onSuccess: async (result) => {
+      setSendResult(result);
+      setSendConfirm(false);
+      setPreview(null);
+      await client.invalidateQueries({ queryKey: ["broadcast-history"] });
+    },
+    onError: () => setSendConfirm(false),
+  });
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => adminApi.broadcasts.cancel(id),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["broadcast-history"] }),
+  });
+  const insertToken = (token: string) => {
+    const el = messageRef.current;
+    const start = el?.selectionStart ?? message.length;
+    const end = el?.selectionEnd ?? message.length;
+    setMessage(`${message.slice(0, start)}${token}${message.slice(end)}`.slice(0, 1024));
+    resetPreview();
+  };
   const status = useQuery({
     queryKey: ["broadcast-status", preview?.id],
     queryFn: () => adminApi.broadcasts.status(preview!.id),
@@ -185,7 +236,9 @@ function BroadcastsScreen() {
   const audienceReady =
     audience === "numbers"
       ? phoneNumbers.length > 0
-      : (audience === "course" ? Boolean(courseId) : true) &&
+      : audience === "cohort"
+        ? Boolean(cohortId)
+        : (audience === "course" ? Boolean(courseId) : true) &&
         statuses.length > 0 &&
         (phoneNumbers.length > 0 || rosterSize !== 0);
   const tooMany = phoneNumbers.length > MAX_BROADCAST_RECIPIENTS;
@@ -218,13 +271,23 @@ function BroadcastsScreen() {
       {queueMutation.isError && <ErrorState message={errorMessage(queueMutation.error)} />}
       {status.isError && <ErrorState message={errorMessage(status.error)} />}
       {inputError && <ErrorState message={inputError} />}
+      {sendMutation.isError && <ErrorState message={errorMessage(sendMutation.error)} />}
+      {cancelMutation.isError && <ErrorState message={errorMessage(cancelMutation.error)} />}
+      {sendResult && (
+        <p className="rounded-md border bg-muted/40 p-3 text-sm" role="status">
+          {sendResult.status === "scheduled"
+            ? `Scheduled for ${new Date(sendResult.scheduledFor ?? "").toLocaleString()} to ${sendResult.acceptedCount} learner(s).`
+            : `Sent: ${sendResult.queuedCount} message(s) queued${sendResult.skippedCount ? `, ${sendResult.skippedCount} skipped` : ""}.`}
+          {sendResult.rejected.length > 0 && ` Not eligible: ${sendResult.rejected.map(({ reason, count }) => `${REJECTION_LABELS[reason]}: ${count}`).join("; ")}.`}
+        </p>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(16rem,0.8fr)]">
         <Card>
           <CardContent className="space-y-5 p-5">
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Send to</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 {AUDIENCE_OPTIONS.map((option) => (
                   <label
                     className={`cursor-pointer rounded-md border p-3 text-sm ${audience === option.value ? "border-primary bg-primary/5" : ""}`}
@@ -248,7 +311,27 @@ function BroadcastsScreen() {
               </div>
             </fieldset>
 
-            {audience !== "all_learners" && (
+            {audience === "cohort" && (
+              <label className="block space-y-2 text-sm font-medium">
+                Cohort
+                <select
+                  aria-label="Cohort"
+                  className="h-10 w-full rounded-md border bg-background px-3 font-normal"
+                  onChange={(event) => {
+                    setCohortId(event.target.value);
+                    resetPreview();
+                  }}
+                  value={cohortId}
+                >
+                  <option value="">Select a cohort</option>
+                  {(cohorts.data?.cohorts ?? []).map((cohort) => (
+                    <option key={cohort.id} value={cohort.id}>{cohort.name} ({cohort.memberCount})</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {audience !== "all_learners" && audience !== "cohort" && (
               <label className="block space-y-2 text-sm font-medium">
                 {audience === "course" ? "Course" : "Course (optional, for reporting)"}
                 <select
@@ -301,6 +384,7 @@ function BroadcastsScreen() {
             <label className="block space-y-2 text-sm font-medium">
               Message
               <textarea
+                ref={messageRef}
                 aria-label="Message"
                 className="min-h-32 w-full resize-y rounded-md border bg-background p-3 font-normal"
                 maxLength={1024}
@@ -315,6 +399,24 @@ function BroadcastsScreen() {
                 {message.length}/1024 characters
               </span>
             </label>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Personalise:
+              <Button onClick={() => insertToken("{first_name}")} size="sm" type="button" variant="outline">{"{first_name}"}</Button>
+              <Button onClick={() => insertToken("{name}")} size="sm" type="button" variant="outline">{"{name}"}</Button>
+              <span>is replaced by each learner's name ("there" if unknown).</span>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">When</legend>
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <label className="flex items-center gap-2"><input checked={sendWhen === "now"} name="send-when" onChange={() => setSendWhen("now")} type="radio" />Send now</label>
+                <label className="flex items-center gap-2"><input checked={sendWhen === "later"} name="send-when" onChange={() => setSendWhen("later")} type="radio" />Schedule for later</label>
+                {sendWhen === "later" && (
+                  <input aria-label="Send at" className="h-10 rounded-md border bg-background px-3" min={new Date(Date.now() + 120000).toISOString().slice(0, 16)} onChange={(event) => setSendAtLocal(event.target.value)} type="datetime-local" value={sendAtLocal} />
+                )}
+              </div>
+              {sendWhen === "later" && <p className="text-xs text-muted-foreground">Uses your browser's time zone. Opt-outs and the 24-hour window are checked at send time.</p>}
+            </fieldset>
 
             <div className="space-y-2">
               <label className="block text-sm font-medium" htmlFor="manual-broadcast-numbers">
@@ -355,15 +457,27 @@ function BroadcastsScreen() {
               <span className="text-sm text-muted-foreground">
                 {phoneNumbers.length} typed/imported number{phoneNumbers.length === 1 ? "" : "s"} (max {MAX_BROADCAST_RECIPIENTS} per broadcast)
               </span>
-              <Button
-                disabled={
-                  !message.trim() || !audienceReady || tooMany ||
-                  previewMutation.isPending || queueMutation.isPending
-                }
-                onClick={requestPreview}
-              >
-                {previewMutation.isPending ? "Checking recipients…" : "Review recipients"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={
+                    !message.trim() || !audienceReady || tooMany ||
+                    previewMutation.isPending || queueMutation.isPending
+                  }
+                  onClick={requestPreview}
+                  variant="outline"
+                >
+                  {previewMutation.isPending ? "Checking recipients…" : "Review recipients"}
+                </Button>
+                <Button
+                  disabled={
+                    !message.trim() || !audienceReady || tooMany || sendMutation.isPending ||
+                    (sendWhen === "later" && !sendAtLocal)
+                  }
+                  onClick={() => setSendConfirm(true)}
+                >
+                  {sendWhen === "later" ? "Schedule broadcast" : "Send broadcast"}
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -439,6 +553,56 @@ function BroadcastsScreen() {
           )}
         </aside>
       </div>
+
+      {sendConfirm && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation">
+          <section aria-labelledby="broadcast-send-title" aria-modal="true" className="w-full max-w-md space-y-4 rounded-lg bg-background p-6 shadow-xl" role="dialog">
+            <h2 className="text-lg font-semibold" id="broadcast-send-title">{sendWhen === "later" ? "Schedule this broadcast?" : "Send this broadcast now?"}</h2>
+            <p className="rounded-md bg-muted p-3 text-sm">{message.trim()}</p>
+            <p className="text-sm text-muted-foreground">
+              {sendWhen === "later"
+                ? `It will be sent on ${sendAtLocal ? new Date(sendAtLocal).toLocaleString() : "the chosen time"}. You can cancel it until then.`
+                : "It is queued immediately and cannot be recalled."}{" "}
+              People who sent STOP are excluded automatically.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button disabled={sendMutation.isPending} onClick={() => setSendConfirm(false)} variant="outline">Cancel</Button>
+              <Button disabled={sendMutation.isPending} onClick={() => sendMutation.mutate()}>
+                {sendMutation.isPending ? "Working…" : sendWhen === "later" ? "Confirm schedule" : "Confirm send"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <section aria-label="Recent broadcasts" className="space-y-3">
+        <h2 className="text-lg font-semibold">Recent broadcasts</h2>
+        {!history.data?.broadcasts.length ? (
+          <p className="text-sm text-muted-foreground">Nothing sent yet.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {history.data.broadcasts.map((item) => (
+              <li className="flex flex-wrap items-start justify-between gap-3 p-3 text-sm" key={item.id}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{item.message}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {item.cohortName ?? item.courseTitle ?? (item.audience === "all_learners" ? "All learners" : "Numbers")}
+                    {" · "}
+                    {item.status === "scheduled"
+                      ? `scheduled for ${new Date(item.scheduledFor ?? "").toLocaleString()}`
+                      : item.status === "cancelled"
+                        ? "cancelled"
+                        : `${item.sent}/${item.recipients} sent · ${item.delivered} delivered · ${item.read} read · ${item.failed} failed · ${item.skipped} skipped`}
+                  </p>
+                </div>
+                {item.status === "scheduled" && (
+                  <Button disabled={cancelMutation.isPending} onClick={() => cancelMutation.mutate(item.id)} size="sm" variant="outline">Cancel</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {confirming && preview && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation">

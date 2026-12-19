@@ -344,13 +344,13 @@ describe('seed data', () => {
     const orgId = await new OrganisationsService(db).getDefaultId();
     const courses = new CourseService(db);
     const first = await seedSampleCourses(orgId, courses, 'https://example.test');
-    expect(first.created).toEqual(['welcome-to-ekatra', 'study-habits', 'demo-1', 'demo-2', 'python-basics']);
+    expect(first.created).toEqual(['welcome-to-ekatra', 'study-habits', 'demo-1', 'demo-2', 'python-basics', 'current-affairs-starter']);
     const again = await seedSampleCourses(orgId, courses, 'https://example.test');
     expect(again).toEqual({
       created: [],
-      skipped: ['welcome-to-ekatra', 'study-habits', 'demo-1', 'demo-2', 'python-basics'],
+      skipped: ['welcome-to-ekatra', 'study-habits', 'demo-1', 'demo-2', 'python-basics', 'current-affairs-starter'],
     });
-    expect((await courses.listCourses(orgId, { status: 'published' }))).toHaveLength(5);
+    expect((await courses.listCourses(orgId, { status: 'published' }))).toHaveLength(6);
   });
 
   it('python-basics lessons each carry exactly one scored quiz', async () => {
@@ -517,5 +517,22 @@ describe('configuration', () => {
     expect(loadEnv({ ...baseWithDb, ADMIN_API_KEY: 'a-sufficiently-long-key' }).ADMIN_API_KEY).toBe(
       'a-sufficiently-long-key',
     );
+  });
+});
+
+describe('current-affairs-starter sample course', () => {
+  it('is valid: every lesson fits the limits and each quiz has exactly one correct option', async () => {
+    const db = pgx.pool;
+    const orgId = await new OrganisationsService(db).getDefaultId();
+    const courses = new CourseService(db);
+    await seedSampleCourses(orgId, courses);
+    const course = await courses.getCourseBySlug(orgId, 'current-affairs-starter');
+    expect(course?.lessonCount).toBe(9);
+    const detail = await courses.getCourseDetail(orgId, course!.id);
+    for (const lesson of detail!.lessons) {
+      for (const item of lesson.items) {
+        if (item.kind === 'quiz') expect(item.options.filter((o) => o.correct === true)).toHaveLength(1);
+      }
+    }
   });
 });

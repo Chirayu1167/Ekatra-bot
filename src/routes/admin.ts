@@ -198,6 +198,9 @@ export function createAdminRouter({
   // Course-scoped, consent-checked broadcasts: management roles only.
   if (broadcasts) {
     const bc = createBroadcastController({ broadcasts, auth });
+    router.get('/broadcasts', manageUsers, bc.list);
+    router.post('/broadcasts/send', manageUsers, bc.send);
+    router.post('/broadcasts/:id/cancel', manageUsers, bc.cancel);
     router.get('/broadcasts/audience', manageUsers, bc.audience);
     router.post('/broadcasts/preview', manageUsers, bc.preview);
     router.post('/broadcasts/:id/queue', manageUsers, bc.queue);

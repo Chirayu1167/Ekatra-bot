@@ -1,4 +1,5 @@
 import { BadRequestError, ConflictError, NotFoundError } from '../errors';
+import { iso } from '../db/pg';
 import { query, transactional } from '../db/pg';
 import type { PgDb } from '../db/pg';
 import type { InboundEventService } from './inboundEvents.service';
@@ -19,7 +20,24 @@ export type BroadcastRejectionReason =
   | 'outside_window_template_required'
   | 'course_unavailable';
 
-export type BroadcastAudience = 'course' | 'numbers' | 'all_learners';
+export type BroadcastAudience = 'course' | 'numbers' | 'all_learners' | 'cohort';
+export type BroadcastStatus = 'draft' | 'scheduled' | 'queued' | 'cancelled';
+
+/** A scheduled send must be at least this far ahead (so it can still be cancelled) and at most this far. */
+export const MIN_SCHEDULE_LEAD_MS = 60_000;
+export const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * Fill `{name}` / `{first_name}` for one learner. Unknown learners get "there" so a message
+ * never reads "Hi ,". Other braces are left untouched.
+ */
+export function personalize(text: string, name: string | null | undefined): string {
+  const full = (name ?? '').trim().replace(/\s+/g, ' ');
+  const first = full.split(' ')[0] ?? '';
+  return text
+    .replace(/\{first_name\}/gi, first || 'there')
+    .replace(/\{name\}/gi, full || 'there');
+}
 export const BROADCAST_ENROLLMENT_STATUSES = ['pending', 'active', 'paused', 'completed'] as const;
 export type BroadcastEnrollmentStatus = (typeof BROADCAST_ENROLLMENT_STATUSES)[number];
 
@@ -72,6 +90,7 @@ export class BroadcastService {
     actorId: number | null;
     audience?: BroadcastAudience;
     courseId?: number;
+    cohortId?: number;
     statuses?: BroadcastEnrollmentStatus[];
     message: string;
     phoneNumbers: string[];
@@ -90,6 +109,14 @@ export class BroadcastService {
     }
     if (audience === 'numbers' && input.phoneNumbers.length === 0) {
       throw new BadRequestError('Add at least one phone number');
+    }
+    if (audience === 'cohort') {
+      if (input.cohortId === undefined) throw new BadRequestError('Choose a cohort');
+      const cohort = await query(this.db, 'SELECT 1 FROM cohorts WHERE id = $1 AND org_id = $2', [
+        input.cohortId,
+        input.orgId,
+      ]);
+      if ((cohort.rowCount ?? 0) === 0) throw new NotFoundError('Cohort not found');
     }
 
     if (input.courseId !== undefined) {
@@ -113,6 +140,14 @@ export class BroadcastService {
         input.statuses,
       );
       for (const r of roster) candidates.push({ raw: r.userId, userId: r.userId, enrollmentId: r.enrollmentId });
+    }
+    if (audience === 'cohort' && input.cohortId !== undefined) {
+      const members = await query<{ user_id: string }>(
+        this.db,
+        'SELECT user_id FROM cohort_members WHERE cohort_id = $1 ORDER BY id',
+        [input.cohortId],
+      );
+      for (const m of members.rows) candidates.push({ raw: m.user_id, userId: m.user_id });
     }
     for (const phone of input.phoneNumbers) candidates.push({ raw: phone });
     if (candidates.length === 0) {
@@ -159,9 +194,16 @@ export class BroadcastService {
       );
       const created = await query<{ id: number }>(
         tx,
-        `INSERT INTO broadcasts (org_id, course_id, created_by, message, audience)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [input.orgId, input.courseId ?? null, input.actorId, input.message, audience],
+        `INSERT INTO broadcasts (org_id, course_id, created_by, message, audience, cohort_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [
+          input.orgId,
+          input.courseId ?? null,
+          input.actorId,
+          input.message,
+          audience,
+          audience === 'cohort' ? (input.cohortId ?? null) : null,
+        ],
       );
       const id = Number(created.rows[0]?.id);
       if (!id) throw new Error('Failed to create broadcast preview');
@@ -235,6 +277,19 @@ export class BroadcastService {
   }
 
   async queue(orgId: number, broadcastId: number): Promise<{ queuedCount: number; skippedCount: number }> {
+    return this.queueFrom(orgId, broadcastId, 'draft');
+  }
+
+  /**
+   * Queue a broadcast that is in `from` status. Drafts must still be inside their preview
+   * window; scheduled broadcasts are queued by the worker when due (the preview window does not
+   * apply, but opt-outs and the 24-hour window are re-checked right now, not at scheduling time).
+   */
+  private async queueFrom(
+    orgId: number,
+    broadcastId: number,
+    from: 'draft' | 'scheduled',
+  ): Promise<{ queuedCount: number; skippedCount: number }> {
     const { rows } = await query<{
       id: number;
       course_id: number | null;
@@ -249,8 +304,8 @@ export class BroadcastService {
     );
     const broadcast = rows[0];
     if (!broadcast) throw new NotFoundError('Broadcast not found');
-    if (broadcast.status !== 'draft') throw new ConflictError('This broadcast has already been queued');
-    if (new Date(broadcast.expires_at).getTime() <= Date.now()) {
+    if (broadcast.status !== from) throw new ConflictError('This broadcast has already been queued');
+    if (from === 'draft' && new Date(broadcast.expires_at).getTime() <= Date.now()) {
       throw new ConflictError('This preview has expired. Review the recipients again.');
     }
 
@@ -279,10 +334,10 @@ export class BroadcastService {
         [broadcastId, orgId],
       );
       if (!locked.rows[0]) throw new NotFoundError('Broadcast not found');
-      if (locked.rows[0].status !== 'draft') {
+      if (locked.rows[0].status !== from) {
         throw new ConflictError('This broadcast has already been queued');
       }
-      if (new Date(locked.rows[0].expires_at).getTime() <= Date.now()) {
+      if (from === 'draft' && new Date(locked.rows[0].expires_at).getTime() <= Date.now()) {
         throw new ConflictError('This preview has expired. Review the recipients again.');
       }
 
@@ -295,9 +350,13 @@ export class BroadcastService {
         );
       }
 
+      const names = await this.namesFor(
+        tx,
+        valid.map((v) => v.recipient.userId),
+      );
       for (const item of valid) {
         const message = {
-          text: broadcast.message,
+          text: personalize(broadcast.message, names.get(item.recipient.userId)),
           ...(!item.recipient.windowOpen && this.templateSid
             ? { contentSid: this.templateSid, templateFallback: 'none' as const }
             : {}),
@@ -405,8 +464,9 @@ export class BroadcastService {
         await this.skipRecipient(recipientId, messageId, 'not_enrolled');
         return { ready: false, reason: 'not_enrolled' };
       }
+      const names = await this.namesFor(this.db, [recipient.user_id]);
       const templateMessage = {
-        text: recipient.message,
+        text: personalize(recipient.message, names.get(recipient.user_id)),
         contentSid: this.templateSid,
         templateFallback: 'none' as const,
       };
@@ -416,6 +476,187 @@ export class BroadcastService {
       }
     }
     return { ready: true };
+  }
+
+  /**
+   * One-step send: build the recipient list and either queue it now or schedule it for later.
+   * Nothing is sent to anyone who is opted out; recipients outside the 24-hour window go through
+   * the approved template or are skipped (and counted), exactly as with preview + queue.
+   */
+  async send(
+    input: Parameters<BroadcastService['preview']>[0] & { sendAt?: Date },
+  ): Promise<{
+    id: number;
+    status: BroadcastStatus;
+    scheduledFor: string | null;
+    acceptedCount: number;
+    queuedCount: number | null;
+    skippedCount: number | null;
+    templateCount: number;
+    rejected: Array<{ reason: BroadcastRejectionReason; count: number }>;
+  }> {
+    const { sendAt, ...previewInput } = input;
+    if (sendAt) {
+      const lead = sendAt.getTime() - Date.now();
+      if (!Number.isFinite(lead) || lead < MIN_SCHEDULE_LEAD_MS) {
+        throw new BadRequestError('Choose a send time at least a minute in the future, or send now.');
+      }
+      if (lead > MAX_SCHEDULE_AHEAD_MS) throw new BadRequestError('A broadcast can be scheduled up to 90 days ahead.');
+    }
+    const preview = await this.preview(previewInput);
+    if (preview.acceptedCount === 0) {
+      await query(this.db, `DELETE FROM broadcasts WHERE id = $1 AND org_id = $2 AND status = 'draft'`, [
+        preview.id,
+        input.orgId,
+      ]);
+      throw new ConflictError('Nobody can receive this message right now (see the reasons for skipped numbers).');
+    }
+    if (sendAt) {
+      await query(
+        this.db,
+        `UPDATE broadcasts SET status = 'scheduled', scheduled_for = $3
+         WHERE id = $1 AND org_id = $2 AND status = 'draft'`,
+        [preview.id, input.orgId, sendAt],
+      );
+      return {
+        id: preview.id,
+        status: 'scheduled',
+        scheduledFor: sendAt.toISOString(),
+        acceptedCount: preview.acceptedCount,
+        queuedCount: null,
+        skippedCount: null,
+        templateCount: preview.templateCount,
+        rejected: preview.rejected,
+      };
+    }
+    const queued = await this.queue(input.orgId, preview.id);
+    return {
+      id: preview.id,
+      status: 'queued',
+      scheduledFor: null,
+      acceptedCount: preview.acceptedCount,
+      queuedCount: queued.queuedCount,
+      skippedCount: queued.skippedCount,
+      templateCount: preview.templateCount,
+      rejected: preview.rejected,
+    };
+  }
+
+  /** Stop a scheduled broadcast before it goes out. Anything already queued cannot be recalled. */
+  async cancel(orgId: number, broadcastId: number): Promise<void> {
+    const { rowCount } = await query(
+      this.db,
+      `UPDATE broadcasts SET status = 'cancelled'
+       WHERE id = $1 AND org_id = $2 AND status = 'scheduled'`,
+      [broadcastId, orgId],
+    );
+    if (rowCount === 0) {
+      const exists = await query(this.db, 'SELECT 1 FROM broadcasts WHERE id = $1 AND org_id = $2', [
+        broadcastId,
+        orgId,
+      ]);
+      if ((exists.rowCount ?? 0) === 0) throw new NotFoundError('Broadcast not found');
+      throw new ConflictError('Only a scheduled broadcast can be cancelled');
+    }
+  }
+
+  /** Recent broadcasts (never bare drafts, which are just unconfirmed previews), newest first. */
+  async list(orgId: number, limit = 30): Promise<
+    Array<{
+      id: number;
+      status: BroadcastStatus;
+      audience: BroadcastAudience;
+      message: string;
+      courseTitle: string | null;
+      cohortName: string | null;
+      scheduledFor: string | null;
+      queuedAt: string | null;
+      createdAt: string;
+      recipients: number;
+      sent: number;
+      delivered: number;
+      read: number;
+      failed: number;
+      skipped: number;
+    }>
+  > {
+    const { rows } = await query<Record<string, unknown>>(
+      this.db,
+      `SELECT b.id, b.status, b.audience, b.message, b.scheduled_for, b.queued_at, b.created_at,
+              c.title AS course_title, co.name AS cohort_name,
+              COUNT(br.id) AS recipients,
+              COUNT(*) FILTER (WHERE om.status IN ('sent', 'delivered', 'read')) AS sent,
+              COUNT(*) FILTER (WHERE om.status IN ('delivered', 'read')) AS delivered,
+              COUNT(*) FILTER (WHERE om.status = 'read') AS read,
+              COUNT(*) FILTER (WHERE om.status IN ('failed', 'dead_letter')) AS failed,
+              COUNT(*) FILTER (WHERE br.status = 'skipped') AS skipped
+       FROM broadcasts b
+       LEFT JOIN courses c ON c.id = b.course_id
+       LEFT JOIN cohorts co ON co.id = b.cohort_id
+       LEFT JOIN broadcast_recipients br ON br.broadcast_id = b.id
+       LEFT JOIN outbound_messages om ON om.id = br.outbound_message_id
+       WHERE b.org_id = $1 AND b.status <> 'draft'
+       GROUP BY b.id, c.title, co.name
+       ORDER BY b.created_at DESC, b.id DESC LIMIT $2`,
+      [orgId, Math.min(Math.max(limit, 1), 100)],
+    );
+    const n = (v: unknown) => Number(v ?? 0);
+    return rows.map((r) => ({
+      id: n(r['id']),
+      status: r['status'] as BroadcastStatus,
+      audience: r['audience'] as BroadcastAudience,
+      message: String(r['message']),
+      courseTitle: (r['course_title'] as string | null) ?? null,
+      cohortName: (r['cohort_name'] as string | null) ?? null,
+      scheduledFor: r['scheduled_for'] ? iso(r['scheduled_for'] as Date | string) : null,
+      queuedAt: r['queued_at'] ? iso(r['queued_at'] as Date | string) : null,
+      createdAt: iso(r['created_at'] as Date | string),
+      recipients: n(r['recipients']),
+      sent: n(r['sent']),
+      delivered: n(r['delivered']),
+      read: n(r['read']),
+      failed: n(r['failed']),
+      skipped: n(r['skipped']),
+    }));
+  }
+
+  /**
+   * Worker tick: queue every scheduled broadcast whose time has come. Safe with several workers:
+   * the queue step locks the row and a second worker gets a Conflict, which is ignored. A
+   * broadcast that fails to queue is cancelled-with-reason in the log and never retried forever.
+   */
+  async queueDue(now: Date = new Date()): Promise<{ queued: number; failed: number }> {
+    const due = await query<{ id: number; org_id: number }>(
+      this.db,
+      `SELECT id, org_id FROM broadcasts
+       WHERE status = 'scheduled' AND scheduled_for <= $1 ORDER BY scheduled_for LIMIT 20`,
+      [now],
+    );
+    let queued = 0;
+    let failed = 0;
+    for (const row of due.rows) {
+      try {
+        await this.queueFrom(Number(row.org_id), Number(row.id), 'scheduled');
+        queued++;
+      } catch (err) {
+        if (err instanceof ConflictError) continue; // another worker got it
+        failed++;
+        await query(this.db, `UPDATE broadcasts SET status = 'cancelled' WHERE id = $1 AND status = 'scheduled'`, [
+          row.id,
+        ]);
+      }
+    }
+    return { queued, failed };
+  }
+
+  private async namesFor(db: PgDb, userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const { rows } = await query<{ user_id: string; name: string | null }>(
+      db,
+      'SELECT user_id, name FROM learners WHERE user_id = ANY($1::text[])',
+      [userIds],
+    );
+    return new Map(rows.map((r) => [r.user_id, r.name ?? '']));
   }
 
   async recipientIdForMessage(messageId: number): Promise<number | undefined> {
@@ -429,7 +670,8 @@ export class BroadcastService {
 
   async status(orgId: number, broadcastId: number): Promise<{
     id: number;
-    status: 'draft' | 'queued';
+    status: BroadcastStatus;
+    scheduledFor: string | null;
     total: number;
     previewed: number;
     queued: number;
@@ -443,7 +685,7 @@ export class BroadcastService {
   }> {
     const { rows } = await query<Record<string, unknown>>(
       this.db,
-      `SELECT b.id, b.status, COUNT(br.id) AS total,
+      `SELECT b.id, b.status, b.scheduled_for, COUNT(br.id) AS total,
          COUNT(*) FILTER (WHERE br.status = 'previewed') AS previewed,
          COUNT(*) FILTER (WHERE om.status = 'queued') AS queued,
          COUNT(*) FILTER (WHERE om.status = 'sending') AS sending,
@@ -465,7 +707,8 @@ export class BroadcastService {
     const number = (key: string) => Number(row[key] ?? 0);
     return {
       id: Number(row['id']),
-      status: row['status'] as 'draft' | 'queued',
+      status: row['status'] as BroadcastStatus,
+      scheduledFor: row['scheduled_for'] ? iso(row['scheduled_for'] as Date | string) : null,
       total: number('total'),
       previewed: number('previewed'),
       queued: number('queued'),

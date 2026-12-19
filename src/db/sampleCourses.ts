@@ -260,5 +260,167 @@ export function sampleCourses(mediaBaseUrl?: string): CourseCreateInput[] {
         },
       ],
     },
+    {
+      title: 'Current Affairs Starter (India)',
+      slug: 'current-affairs-starter',
+      description:
+        'Evergreen basics you need to follow the news: Parliament, the Budget, RBI, the economy, global groups and a weekly revision habit. Add your own weekly digest lessons after these.',
+      lessons: [
+        {
+          title: 'How to follow the news',
+          items: [
+            {
+              kind: 'text',
+              text: 'Current affairs is easier when you follow a few reliable sources every day instead of many sources once in a while.\n\nA simple routine: 1 newspaper or news app (20 min), 1 official source such as the Press Information Bureau (PIB), and 5 minutes of notes at night.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'What is the best way to build a news habit?',
+              explanation: 'A small routine you repeat daily beats long, irregular reading sessions.',
+              options: [
+                { label: 'A short routine every day', correct: true },
+                { label: 'Read everything on Sunday' },
+                { label: 'Only watch headlines' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'Parliament in 2 minutes',
+          items: [
+            {
+              kind: 'text',
+              text: 'India\'s Parliament has two houses plus the President.\n\n• Lok Sabha (House of the People): 543 elected members. A party or alliance needs 272 for a majority.\n• Rajya Sabha (Council of States): at most 250 members, elected by state legislatures and nominated members. It is a permanent house: one third of members retire every two years.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'How many seats does a party need for a simple majority in the Lok Sabha (543 elected seats)?',
+              explanation: 'More than half of 543 is 272.',
+              options: [{ label: '250' }, { label: '272', correct: true }, { label: '300' }],
+            },
+          ],
+        },
+        {
+          title: 'The Union Budget',
+          items: [
+            {
+              kind: 'text',
+              text: 'The Union Budget is the government\'s yearly statement of expected income (taxes and other receipts) and planned spending.\n\nIt is presented in Parliament by the Finance Minister, usually on 1 February, before the new financial year starts on 1 April.',
+            },
+            {
+              kind: 'text',
+              text: 'Words to know:\n• Revenue = money the government earns (mostly taxes)\n• Expenditure = money it spends\n• Fiscal deficit = spending minus income (excluding borrowing), the amount it must borrow',
+            },
+            {
+              kind: 'quiz',
+              caption: 'What does the fiscal deficit show?',
+              explanation: 'It is the gap between what the government spends and what it earns, which it covers by borrowing.',
+              options: [
+                { label: 'Total tax collected' },
+                { label: 'Borrowing needed to cover the gap', correct: true },
+                { label: 'Money kept in savings' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'RBI and the repo rate',
+          items: [
+            {
+              kind: 'text',
+              text: 'The Reserve Bank of India (RBI) is India\'s central bank. It issues currency, regulates banks and manages monetary policy.\n\nThe repo rate is the interest rate at which the RBI lends short-term money to banks. When it goes up, loans generally get costlier; when it goes down, they generally get cheaper.',
+            },
+            {
+              kind: 'text',
+              text: 'The Monetary Policy Committee (MPC) decides the repo rate. It has 6 members: 3 from the RBI (including the Governor, who chairs it) and 3 external members. It announces its decision about six times a year.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'If the RBI lowers the repo rate, loans generally become...',
+              explanation: 'A lower repo rate makes borrowing cheaper for banks, which usually lowers loan rates.',
+              options: [{ label: 'Cheaper', correct: true }, { label: 'Costlier' }, { label: 'Unchanged always' }],
+            },
+          ],
+        },
+        {
+          title: 'GDP and inflation',
+          items: [
+            {
+              kind: 'text',
+              text: 'GDP (Gross Domestic Product) is the total value of goods and services produced inside a country in a period. Growth in GDP shows how fast the economy is expanding.\n\nInflation is the general rise in prices over time. In India it is mostly measured by the Consumer Price Index (CPI).',
+            },
+            {
+              kind: 'text',
+              text: 'India\'s inflation target is 4% (CPI), with a tolerance band of 2% on either side, so the comfortable range is 2% to 6%. The RBI uses the repo rate to keep inflation in this band.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'What is India\'s CPI inflation target?',
+              explanation: 'The target is 4%, with a band of 2% to 6%.',
+              options: [{ label: '2%' }, { label: '4%', correct: true }, { label: '6%' }],
+            },
+          ],
+        },
+        {
+          title: 'Rights and the Constitution',
+          items: [
+            {
+              kind: 'text',
+              text: 'The Constitution of India came into effect on 26 January 1950 (celebrated as Republic Day).\n\n• Fundamental Rights (Part III) can be enforced in court.\n• Directive Principles of State Policy (Part IV) guide the government but cannot be enforced in court.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'Which Part of the Constitution contains the Fundamental Rights?',
+              explanation: 'Fundamental Rights are in Part III. Part IV holds the Directive Principles.',
+              options: [{ label: 'Part III', correct: true }, { label: 'Part IV' }, { label: 'Part I' }],
+            },
+          ],
+        },
+        {
+          title: 'Elections and the ECI',
+          items: [
+            {
+              kind: 'text',
+              text: 'The Election Commission of India (ECI) is an independent constitutional body. It conducts elections to Parliament, the state legislatures, and the offices of President and Vice-President.\n\nVoting uses Electronic Voting Machines (EVMs) with a paper trail unit called VVPAT.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'Who conducts elections to Parliament and state legislatures?',
+              explanation: 'The Election Commission of India handles these elections.',
+              options: [
+                { label: 'Election Commission of India', correct: true },
+                { label: 'Supreme Court' },
+                { label: 'Finance Ministry' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'The world: UN, G20, BRICS',
+          items: [
+            {
+              kind: 'text',
+              text: '• United Nations Security Council: 5 permanent members with veto power (China, France, Russia, the UK and the US) and 10 non-permanent members elected for two-year terms.\n• G20: a forum of 19 countries plus the European Union and the African Union. India hosted the G20 summit in New Delhi in 2023.\n• BRICS: began with Brazil, Russia, India, China and South Africa, and has since added more members.',
+            },
+            {
+              kind: 'quiz',
+              caption: 'How many permanent members does the UN Security Council have?',
+              explanation: 'Five countries hold permanent seats with veto power.',
+              options: [{ label: '5', correct: true }, { label: '10' }, { label: '15' }],
+            },
+          ],
+        },
+        {
+          title: 'Your weekly revision habit',
+          items: [
+            {
+              kind: 'text',
+              text: 'Every weekend, spend 15 minutes on this routine:\n1. Write the 5 biggest stories of the week in one line each.\n2. For each, note who, what, where and why it matters.\n3. Test yourself: cover your notes and recall them.\n\nTip for staff: add a new lesson each week with the week\'s key stories and a short quiz.',
+            },
+            { kind: 'text', text: '🎉 You finished Current Affairs Starter! Keep the habit going.' },
+          ],
+        },
+      ],
+    },
   ];
 }

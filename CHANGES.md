@@ -119,3 +119,16 @@ New in Ekatra (migration v10, `src/db/microlearnSchema.ts`):
 Tests: `tests/microlearn.parity.test.ts`; `tests/ingress.test.ts` route inventory and `docs/route-inventory.md` updated.
 
 Not ported (needs architecture changes or a different platform): Telegram and web learner channels, the visual flow builder, human-handoff inbox, Meta template management, Stripe, Supabase auth/edge functions.
+
+## Easier, custom broadcasts (migration v11)
+
+- **One-step send** (`POST /admin/broadcasts/send`): no more review-then-queue with a 15-minute expiry. "Review recipients" is still there as an optional check.
+- **Cohort audience**: send to a saved cohort (Cohorts page) as well as a course, all learners, or typed/imported numbers.
+- **Schedule for later** (`sendAt`, 1 minute to 90 days ahead) and **cancel** a scheduled broadcast. The worker queues due broadcasts every tick (safe with several workers). Opt-outs and the 24-hour window are re-checked at send time, not at scheduling time.
+- **Personalisation**: `{name}` and `{first_name}` are filled per learner ("there" when the name is unknown), including when the approved template is used.
+- **History** (`GET /admin/broadcasts`) with sent / delivered / read / failed / skipped counts.
+- WhatsApp rule unchanged: free text only reaches people who messaged you in the last 24 hours; everyone else needs the approved template (`TWILIO_CONTENT_SID_BROADCAST`), otherwise they are skipped and counted.
+
+## New sample course
+
+`current-affairs-starter` (9 lessons, quizzes with explanations: Parliament, Budget, RBI/repo rate, GDP/inflation, Constitution, ECI, UN/G20/BRICS, weekly revision habit). Created by `npm run seed` together with the existing `python-basics` sample. It is evergreen on purpose: add weekly news lessons yourself.

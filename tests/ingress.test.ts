@@ -124,6 +124,9 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'POST', path: '/admin/cohorts/:id/enroll', protection: 'admin:manage-users' },
   { method: 'GET', path: '/admin/cohorts/:id/export.csv', protection: 'admin:manage-users' },
   { method: 'GET', path: '/admin/summary', protection: 'admin:learner-read' },
+  { method: 'GET', path: '/admin/broadcasts', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/broadcasts/send', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/broadcasts/:id/cancel', protection: 'admin:manage-users' },
   // /media is middleware-served static (no route layer): covered by HTTP assertions below.
 ];
 

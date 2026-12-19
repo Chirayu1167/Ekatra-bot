@@ -163,7 +163,7 @@ export type BroadcastRejectionReason =
   | 'outside_window_template_required'
   | 'course_unavailable';
 
-export type BroadcastAudience = 'course' | 'numbers' | 'all_learners';
+export type BroadcastAudience = 'course' | 'numbers' | 'all_learners' | 'cohort';
 export type BroadcastEnrollmentStatus = 'pending' | 'active' | 'paused' | 'completed';
 
 export interface BroadcastAudienceCounts {
@@ -177,9 +177,39 @@ export interface BroadcastAudienceCounts {
 export interface BroadcastPreviewRequest {
   audience: BroadcastAudience;
   courseId?: number;
+  cohortId?: number;
   statuses?: BroadcastEnrollmentStatus[];
   message: string;
   phoneNumbers: string[];
+}
+
+export interface BroadcastSendResult {
+  id: number;
+  status: 'scheduled' | 'queued';
+  scheduledFor: string | null;
+  acceptedCount: number;
+  queuedCount: number | null;
+  skippedCount: number | null;
+  templateCount: number;
+  rejected: Array<{ reason: BroadcastRejectionReason; count: number }>;
+}
+
+export interface BroadcastHistoryItem {
+  id: number;
+  status: 'scheduled' | 'queued' | 'cancelled';
+  audience: BroadcastAudience;
+  message: string;
+  courseTitle: string | null;
+  cohortName: string | null;
+  scheduledFor: string | null;
+  queuedAt: string | null;
+  createdAt: string;
+  recipients: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  skipped: number;
 }
 
 export interface BroadcastPreview {
@@ -193,7 +223,8 @@ export interface BroadcastPreview {
 
 export interface BroadcastStatus {
   id: number;
-  status: 'draft' | 'queued';
+  status: 'draft' | 'scheduled' | 'queued' | 'cancelled';
+  scheduledFor?: string | null;
   total: number;
   previewed: number;
   queued: number;
@@ -595,6 +626,15 @@ export const adminApi = {
         { method: 'POST', body: '{}' },
       ),
     status: (id: number) => request<BroadcastStatus>(`/admin/broadcasts/${id}`),
+    /** One step: send now, or schedule with `sendAt` (ISO date-time with offset). */
+    send: (body: BroadcastPreviewRequest & { sendAt?: string }) =>
+      request<BroadcastSendResult>('/admin/broadcasts/send', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    list: () => request<{ broadcasts: BroadcastHistoryItem[] }>('/admin/broadcasts'),
+    cancel: (id: number) =>
+      request<{ cancelled: true }>(`/admin/broadcasts/${id}/cancel`, { method: 'POST', body: '{}' }),
   },
   status: {
     readiness: () => request<Record<string, unknown>>('/ready'),
