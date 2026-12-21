@@ -261,6 +261,23 @@ it("uploads an MP3 and includes its URL in the new course", async () => {
   await waitFor(() => expect(onComplete).toHaveBeenCalled());
 });
 
+it("adds a course module without submitting the course form", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <CourseBuilder onComplete={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByPlaceholderText("e.g. Introduction to Digital Marketing"), {
+    target: { value: "Health Basics" },
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Add Module" }));
+
+  expect(screen.getAllByLabelText("Module title")).toHaveLength(2);
+  expect(api.courseCreate).not.toHaveBeenCalled();
+});
+
 it("does not persist the admin key in localStorage", async () => {
   const { setApiKey, clearApiKey } = await import("@/api/session");
   clearApiKey();
