@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConsoleShell } from "@/components/console/console-shell";
 import { CourseImportCard } from "./microlearn-screens";
+import { CourseProgramTools } from "./studio-screens";
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, StatusBadge } from "./shared";
 
 function message(error: unknown): string {
@@ -87,7 +88,7 @@ export function CoursesScreen() {
   const saveLesson = useMutation({
     mutationFn: ({ lesson, isNew }: { lesson: CourseLesson; isNew: boolean }) => isNew
       ? adminApi.courses.addLesson(selectedId as number, { title: lesson.title, items: lesson.items })
-      : adminApi.courses.updateLesson(selectedId as number, lesson.id, { title: lesson.title, items: lesson.items }),
+      : adminApi.courses.updateLesson(selectedId as number, lesson.id, { title: lesson.title, items: lesson.items, day: lesson.day ?? null }),
     onSuccess: async (_data, variables) => {
       if (variables.isNew) {
         setNewLessonTitle("");
@@ -193,12 +194,14 @@ export function CoursesScreen() {
                     >{selected.data.course.status === "archived" ? "Unarchive" : "Archive"}</ConfirmDialog>
                     <ConfirmDialog description="The server will prevent deletion when this course has dependent records." label="Delete course?" onConfirm={() => removeCourse.mutate(selectedId as number)}>Delete</ConfirmDialog>
                   </div>
+                  {canManage && <CourseProgramTools course={selected.data.course} onChanged={refresh} />}
                   <div className="space-y-4">
                     <h3 className="font-semibold">Lessons and content</h3>
                     {lessonDrafts.map((lesson, lessonIndex) => (
                       <article className="space-y-3 rounded-md border p-4" key={lesson.id}>
                         <div className="flex items-end gap-2">
                           <label className="flex-1 space-y-1 text-sm">Lesson title<Input maxLength={80} onChange={(event) => setLessonDrafts((current) => current.map((row, i) => i === lessonIndex ? { ...row, title: event.target.value } : row))} value={lesson.title} /></label>
+                          <label className="w-20 space-y-1 text-sm">Day<Input aria-label={`Lesson ${lessonIndex + 1} day`} max={365} min={1} onChange={(event) => setLessonDrafts((current) => current.map((row, i) => i === lessonIndex ? { ...row, day: event.target.value === "" ? null : Number(event.target.value) } : row))} placeholder="auto" type="number" value={lesson.day ?? ""} /></label>
                           <Button disabled={saveLesson.isPending} onClick={() => updateLesson(lesson)} type="button">Save lesson</Button>
                           <ConfirmDialog description="The lesson and its content will be removed." label="Delete lesson?" onConfirm={() => deleteLesson.mutate(lesson.id)}>Delete</ConfirmDialog>
                         </div>

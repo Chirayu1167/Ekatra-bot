@@ -10,15 +10,14 @@ import {
   type BroadcastAudience,
   type BroadcastEnrollmentStatus,
   type BroadcastPreview,
-  type BroadcastPreviewRequest,
   type BroadcastRejectionReason,
   type BroadcastSendResult,
 } from "@/api/admin";
 import { useAuth } from "@/api/auth-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ConsoleShell, ErrorState } from "@/components/console/shared";
-import { firstColumnPhones, parseFirstColumnCsv, parseManualPhoneNumbers } from "@/lib/broadcast-import";
+import { ConsoleShell } from "@/components/console/console-shell";
+import { ErrorState } from "@/components/console/shared";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The request failed. Please try again.";
@@ -54,29 +53,26 @@ const STATUS_OPTIONS: Array<{ value: BroadcastEnrollmentStatus; label: string }>
   { value: "completed", label: "Completed" },
 ];
 
-async function readPhoneFile(file: File): Promise<string[]> {
-  if (file.size > 2 * 1024 * 1024) throw new Error("Choose a file smaller than 2 MB.");
-  if (file.name.toLowerCase().endsWith(".csv")) {
-    const phones = parseFirstColumnCsv(await file.text());
-    if (phones.length === 0) throw new Error("No phone numbers found in the first column.");
-    if (phones.length > MAX_BROADCAST_RECIPIENTS) {
-      throw new Error(`A broadcast is limited to ${MAX_BROADCAST_RECIPIENTS} numbers.`);
-    }
-    return phones;
+function firstColumnPhones(fileRows: string[]): string[] {
+  const rows = fileRows.map((row) => row.trim()).filter(Boolean);
+  if (rows.length && ["phone", "phone number", "mobile", "mobile number"].includes(rows[0]!.toLowerCase())) {
+    rows.shift();
   }
-  if (!file.name.toLowerCase().endsWith(".xlsx")) {
-    throw new Error("Choose a CSV or Excel workbook (.xlsx) file.");
-  }
+  return rows;
+}
+
+async function readPhoneWorkbook(file: File): Promise<string[]> {
+  if (file.size > 2 * 1024 * 1024) throw new Error("Choose a workbook smaller than 2 MB.");
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await file.arrayBuffer());
   const worksheet = workbook.worksheets[0];
   if (!worksheet) throw new Error("The workbook has no sheets.");
-  const rows: string[] = [];
-  worksheet.eachRow((row) => {
-    const phone = row.getCell(1).text.trim();
-    if (phone) rows.push(phone);
-  });
-  const phones = firstColumnPhones(rows);
+  if (worksheet.rowCount > MAX_BROADCAST_RECIPIENTS + 1) {
+    throw new Error(`A broadcast is limited to ${MAX_BROADCAST_RECIPIENTS} numbers.`);
+  }
+  const phones = firstColumnPhones(
+    Array.from({ length: worksheet.rowCount }, (_, index) => worksheet.getCell(index + 1, 1).text),
+  );
   if (phones.length === 0) throw new Error("No phone numbers found in the first column.");
   if (phones.length > MAX_BROADCAST_RECIPIENTS) {
     throw new Error(`A broadcast is limited to ${MAX_BROADCAST_RECIPIENTS} numbers.`);
@@ -113,8 +109,6 @@ function BroadcastsScreen() {
   const [preview, setPreview] = React.useState<BroadcastPreview | null>(null);
   const [confirming, setConfirming] = React.useState(false);
   const [queued, setQueued] = React.useState(false);
-  const previewRevision = React.useRef(0);
-  const fileRevision = React.useRef(0);
 
   const courses = useQuery({
     queryKey: ["broadcast-courses"],
@@ -140,7 +134,7 @@ function BroadcastsScreen() {
     enabled: canManage && usesRoster && (audience === "all_learners" || rosterCourseId !== undefined),
   });
   const phoneNumbers = React.useMemo(
-    () => [...parseManualPhoneNumbers(manualNumbers), ...fileNumbers],
+    () => [...manualNumbers.split(/\r?\n/).map((value) => value.trim()).filter(Boolean), ...fileNumbers],
     [manualNumbers, fileNumbers],
   );
   const rosterSize = counts.data
@@ -148,17 +142,22 @@ function BroadcastsScreen() {
     : undefined;
 
   const resetPreview = () => {
-    previewRevision.current += 1;
     setPreview(null);
     setQueued(false);
     setConfirming(false);
   };
 
   const previewMutation = useMutation({
-    mutationFn: ({ request }: { revision: number; request: BroadcastPreviewRequest }) =>
-      adminApi.broadcasts.preview(request),
-    onSuccess: (result, variables) => {
-      if (variables.revision !== previewRevision.current) return;
+    mutationFn: () =>
+      adminApi.broadcasts.preview({
+        audience,
+        courseId: courseId ? Number(courseId) : undefined,
+        ...(audience === "cohort" && cohortId ? { cohortId: Number(cohortId) } : {}),
+        statuses: usesRoster ? statuses : undefined,
+        message: message.trim(),
+        phoneNumbers,
+      }),
+    onSuccess: (result) => {
       setPreview(result);
       setQueued(false);
       setConfirming(false);
@@ -169,7 +168,6 @@ function BroadcastsScreen() {
     onSuccess: () => {
       setQueued(true);
       setConfirming(false);
-      void client.invalidateQueries({ queryKey: ["broadcast-history"] });
     },
   });
   const sendMutation = useMutation({
@@ -216,20 +214,16 @@ function BroadcastsScreen() {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    const revision = ++fileRevision.current;
     setInputError("");
     setFileNumbers([]);
     setFileLabel("");
-    resetPreview();
     try {
-      const phones = await readPhoneFile(file);
-      if (revision !== fileRevision.current) return;
+      const phones = await readPhoneWorkbook(file);
       setFileNumbers(phones);
       setFileLabel(`${file.name} (${phones.length} numbers)`);
+      resetPreview();
     } catch (error) {
-      if (revision === fileRevision.current) {
-        setInputError(error instanceof Error ? error.message : "The file could not be read.");
-      }
+      setInputError(error instanceof Error ? error.message : "The workbook could not be read.");
     }
   };
 
@@ -253,17 +247,7 @@ function BroadcastsScreen() {
   const requestPreview = () => {
     setInputError("");
     setPreview(null);
-    previewMutation.mutate({
-      revision: previewRevision.current,
-      request: {
-        audience,
-        courseId: courseId ? Number(courseId) : undefined,
-        ...(audience === "cohort" && cohortId ? { cohortId: Number(cohortId) } : {}),
-        statuses: usesRoster ? statuses : undefined,
-        message: message.trim(),
-        phoneNumbers,
-      },
-    });
+    previewMutation.mutate();
   };
 
   if (!canManage) {
@@ -280,7 +264,7 @@ function BroadcastsScreen() {
     <ConsoleShell title="Broadcast & Invitations">
       <p className="max-w-3xl text-sm text-muted-foreground">
         Send a WhatsApp notice or invitation to a course's registered learners, to everyone registered, or to any
-        numbers you type or import from a CSV or Excel workbook.
+        numbers you type or import from Excel.
       </p>
 
       {courses.isError && <ErrorState message={errorMessage(courses.error)} />}
@@ -444,29 +428,28 @@ function BroadcastsScreen() {
                 className="min-h-24 w-full resize-y rounded-md border bg-background p-3 text-sm"
                 onChange={(event) => {
                   setManualNumbers(event.target.value);
-                  setInputError("");
                   resetPreview();
                 }}
                 placeholder={"+919876543210\n+14155550123"}
                 value={manualNumbers}
               />
-              <p className="text-xs text-muted-foreground">Use one international number (+country code) per line, or separate numbers with commas.</p>
+              <p className="text-xs text-muted-foreground">Use one international number (+country code) per line.</p>
             </div>
 
             <div className="space-y-2">
               <label className="block text-sm font-medium" htmlFor="broadcast-workbook">
-                Import phone numbers
+                Import an Excel file
               </label>
               <input
-                accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                aria-label="Import phone numbers"
+                accept=".xlsx"
+                aria-label="Import an Excel file"
                 className="block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-muted file:px-3 file:py-2"
                 id="broadcast-workbook"
                 onChange={(event) => void handleWorkbook(event)}
                 type="file"
               />
               <p className="text-xs text-muted-foreground">
-                Upload CSV or Excel (.xlsx); the first column must contain international numbers and may have a Phone header.
+                The first sheet's first column must contain numbers; an optional header may be “Phone”.
                 {fileLabel && ` Imported: ${fileLabel}.`}
               </p>
             </div>

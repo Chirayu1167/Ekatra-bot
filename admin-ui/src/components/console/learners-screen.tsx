@@ -5,7 +5,7 @@ import { useAuth } from "@/api/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConsoleShell } from "@/components/console/console-shell";
-import { DataTable, EmptyState, ErrorState, LoadingState, StatusBadge } from "./shared";
+import { ConfirmDialog, DataTable, EmptyState, ErrorState, LoadingState, StatusBadge } from "./shared";
 
 const PAGE_SIZE = 20;
 const statuses: EnrollmentStatus[] = ["pending", "active", "paused", "completed"];
@@ -20,6 +20,7 @@ export function LearnersScreen() {
   const [courseId, setCourseId] = React.useState("");
   const [status, setStatus] = React.useState("");
   const [optedOut, setOptedOut] = React.useState("");
+  const [archived, setArchived] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [revealed, setRevealed] = React.useState(false);
@@ -34,6 +35,7 @@ export function LearnersScreen() {
     courseId: courseId ? Number(courseId) : undefined,
     status: (status || undefined) as EnrollmentStatus | undefined,
     optedOut: optedOut === "" ? undefined : optedOut === "true",
+    archived: archived === "true",
     page,
     pageSize: PAGE_SIZE,
   };
@@ -55,6 +57,11 @@ export function LearnersScreen() {
     onSuccess: async () => { setActionError(""); await refresh(); await detail.refetch(); },
     onError: (error) => setActionError(errorMessage(error)),
   });
+  const changeArchive = useMutation({
+    mutationFn: ({ id, archive }: { id: number; archive: boolean }) => (archive ? adminApi.learners.archive(id) : adminApi.learners.unarchive(id)),
+    onSuccess: async () => { setActionError(""); setSelectedId(null); await refresh(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
   const rows = learners.data?.learners ?? [];
 
   return (
@@ -71,6 +78,9 @@ export function LearnersScreen() {
         <select aria-label="Filter opted out" className="h-10 rounded-md border bg-background px-3 text-sm" onChange={(event) => { setOptedOut(event.target.value); setPage(1); }} value={optedOut}>
           <option value="">All opt-out states</option><option value="true">Opted out</option><option value="false">Not opted out</option>
         </select>
+        <select aria-label="Filter archived" className="h-10 rounded-md border bg-background px-3 text-sm" onChange={(event) => { setArchived(event.target.value); setPage(1); }} value={archived}>
+          <option value="">Active learners</option><option value="true">Archived learners</option>
+        </select>
         {isAdmin && <Button onClick={() => { setEnrolling((value) => !value); setActionError(""); }}>{enrolling ? "Cancel enrollment" : "Enroll learner"}</Button>}
       </div>
       {enrolling && isAdmin && <form className="grid gap-3 rounded-lg border p-4 md:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); if (consent && newCourseId) enroll.mutate(); }}>
@@ -84,7 +94,7 @@ export function LearnersScreen() {
           : rows.length === 0 ? <EmptyState>No learners match these filters.</EmptyState>
             : <DataTable<Learner>
               columns={[
-                { key: "name", label: "Learner", render: (row) => <button className="font-medium underline-offset-4 hover:underline" onClick={() => { setSelectedId(row.id); setRevealed(false); }} type="button">{row.name || "Unnamed learner"}</button> },
+                { key: "name", label: "Learner", render: (row) => <><button className="font-medium underline-offset-4 hover:underline" onClick={() => { setSelectedId(row.id); setRevealed(false); }} type="button">{row.name || "Unnamed learner"}</button>{row.test && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">test</span>}</> },
                 { key: "phone", label: "Phone", render: (row) => <span>{mask(row.phone)}</span> },
                 { key: "course", label: "Course", render: (row) => row.course },
                 { key: "progress", label: "Progress", render: (row) => row.progress },
@@ -107,6 +117,7 @@ export function LearnersScreen() {
               <p>{detail.data.name || "Unnamed learner"} · {revealed && isAdmin ? detail.data.phone : mask(detail.data.phone)}</p>
               {isAdmin && <Button onClick={() => setRevealed((value) => !value)} type="button" variant="outline">{revealed ? "Hide number" : "Show number"}</Button>}
               {detail.data.optedOut && <StatusBadge status="opted out" />}
+              {isAdmin && <ConfirmDialog description={archived === "true" ? "The learner returns to the active list and to future broadcasts." : "Hides the learner from lists and future broadcasts. Nothing is deleted and progress is kept."} label={archived === "true" ? "Unarchive learner?" : "Archive learner?"} onConfirm={() => changeArchive.mutate({ id: selectedId as number, archive: archived !== "true" })}>{archived === "true" ? "Unarchive learner" : "Archive learner"}</ConfirmDialog>}
               <div className="space-y-2">{detail.data.enrollments.map((entry) => <div className="flex flex-wrap items-center justify-between gap-3 rounded border p-3" key={entry.id}>
                 <span>{entry.courseTitle} · {entry.progress} delivered</span><StatusBadge status={entry.status} />
                 {isAdmin && entry.status !== "completed" && <Button disabled={changeEnrollment.isPending} onClick={() => changeEnrollment.mutate({ id: entry.id, action: entry.status === "paused" ? "resume" : "pause" })} type="button" variant="outline">{entry.status === "paused" ? "Resume" : "Pause"}</Button>}

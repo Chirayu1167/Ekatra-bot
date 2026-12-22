@@ -34,6 +34,7 @@ export interface CourseLesson {
   courseId: number;
   position: number;
   title: string;
+  day?: number | null;
   items: CourseItem[];
 }
 
@@ -45,6 +46,9 @@ export interface Course {
   description: string;
   status: CourseStatus;
   lessonCount: number;
+  moreModulesComing?: boolean;
+  quizRetry?: boolean;
+  dayPacing?: boolean;
   createdAt: string;
   updatedAt: string;
   lessons?: CourseLesson[];
@@ -64,6 +68,7 @@ export interface Learner {
   progress: number;
   status: EnrollmentStatus;
   optedOut: boolean;
+  test?: boolean;
 }
 
 export interface LearnerDetail {
@@ -237,6 +242,84 @@ export interface BroadcastStatus {
   skipped: number;
 }
 
+export interface ChatSummary {
+  id: number;
+  name: string;
+  phone: string;
+  platform: 'whatsapp' | 'telegram';
+  lastMessage: { direction: 'in' | 'out'; text: string; at: string } | null;
+  needsAttention: boolean;
+  windowOpen: boolean;
+}
+export interface ChatMessage {
+  direction: 'in' | 'out';
+  text: string;
+  at: string;
+  status: string;
+}
+
+export interface PaymentRow {
+  id: number;
+  courseId: number;
+  courseTitle: string;
+  phone: string;
+  amountCents: number;
+  currency: string;
+  status: 'pending' | 'paid' | 'expired';
+  createdAt: string;
+  paidAt: string | null;
+}
+export interface MessageTemplate {
+  sid: string;
+  name: string;
+  language: string;
+  body: string;
+  variables: string[];
+  approval: { status: string; name: string | null; category: string | null; rejectionReason: string | null } | null;
+  createdAt: string | null;
+}
+
+export interface HandoffSummary {
+  id: number;
+  status: 'open' | 'resolved';
+  phone: string;
+  name: string;
+  reason: string;
+  requestedAt: string;
+  resolvedAt: string | null;
+  lastMessage: { direction: 'in' | 'out'; text: string; at: string } | null;
+  windowOpen: boolean;
+}
+export interface ConversationMessage {
+  direction: 'in' | 'out';
+  text: string;
+  at: string;
+  status: string;
+}
+export type FlowStep =
+  | { type: 'message'; text: string }
+  | { type: 'ask'; text: string; saveAs: string; validate?: 'text' | 'number' | 'email' | 'phone' }
+  | { type: 'choice'; text: string; saveAs: string; options: string[] }
+  | { type: 'handoff'; text?: string };
+export interface FlowInput {
+  name: string;
+  keywords: string[];
+  steps: FlowStep[];
+}
+export interface FlowSummary {
+  id: number;
+  name: string;
+  status: 'draft' | 'published';
+  keywords: string[];
+  stepCount: number;
+  activeSessions: number;
+  completedSessions: number;
+  updatedAt: string;
+}
+export interface FlowDetail extends FlowSummary {
+  steps: FlowStep[];
+}
+
 export interface CohortSummary {
   id: number;
   name: string;
@@ -386,7 +469,7 @@ export const adminApi = {
     updateLesson: (
       courseId: number,
       lessonId: number,
-      body: { title?: string; items?: CourseItem[] },
+      body: { title?: string; items?: CourseItem[]; day?: number | null },
     ) =>
       request<{ course: Course }>(`/admin/courses/${courseId}/lessons/${lessonId}`, {
         method: 'PUT',
@@ -405,6 +488,63 @@ export const adminApi = {
       }),
     deleteSchedule: (id: number) =>
       request<void>(`/admin/courses/${id}/schedule`, { method: 'DELETE' }),
+  },
+  chats: {
+    list: (params: { search?: string; filter?: 'all' | 'attention'; platform?: 'whatsapp' | 'telegram'; page?: number } = {}) =>
+      request<{ chats: ChatSummary[]; total: number; page: number; pageSize: number }>(`/admin/chats${queryString(params)}`),
+    get: (id: number) => request<{ chat: ChatSummary; messages: ChatMessage[]; handoffId: number | null }>(`/admin/chats/${id}`),
+    reply: (id: number, text: string) => request<{ messageId: number }>(`/admin/chats/${id}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+    resolve: (id: number) => request<{ resolved: true }>(`/admin/chats/${id}/resolve`, { method: 'POST', body: '{}' }),
+  },
+  payments: {
+    list: () => request<{ enabled: boolean; payments: PaymentRow[] }>('/admin/payments'),
+    setPrice: (id: number, body: { priceCents: number | null; currency?: string }) =>
+      request<{ priceCents: number | null; enabled: boolean }>(`/admin/courses/${id}/price`, { method: 'POST', body: JSON.stringify(body) }),
+  },
+  messageTemplates: {
+    list: () => request<{ templates: MessageTemplate[] }>('/admin/message-templates'),
+    create: (body: { name: string; body: string; language?: string; examples?: string[] }) =>
+      request<{ sid: string }>('/admin/message-templates', { method: 'POST', body: JSON.stringify(body) }),
+    submit: (sid: string, body: { name: string; category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION' }) =>
+      request<{ status: string }>(`/admin/message-templates/${sid}/submit`, { method: 'POST', body: JSON.stringify(body) }),
+  },
+  programs: {
+    setSettings: (id: number, body: { quizRetry?: boolean; dayPacing?: boolean }) =>
+      request<{ course: Course }>(`/admin/courses/${id}/settings`, { method: 'POST', body: JSON.stringify(body) }),
+    setOngoing: (id: number, ongoing: boolean) =>
+      request<{ course: Course }>(`/admin/courses/${id}/ongoing`, { method: 'POST', body: JSON.stringify({ ongoing }) }),
+    notifyNewLessons: (id: number) =>
+      request<{ result: { notified: number; outsideWindow: number; optedOut: number } }>(
+        `/admin/courses/${id}/notify-new-lessons`,
+        { method: 'POST', body: '{}' },
+      ),
+    testRun: (id: number, body: { phone: string; defaultCountryCode?: string }) =>
+      request<{ enrollmentId: number; instructions: string }>(`/admin/courses/${id}/test-run`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  },
+  inbox: {
+    list: (status: 'open' | 'resolved' | 'all' = 'open') => request<{ requests: HandoffSummary[] }>(`/admin/inbox?status=${status}`),
+    get: (id: number) => request<{ handoff: HandoffSummary; messages: ConversationMessage[] }>(`/admin/inbox/${id}`),
+    reply: (id: number, text: string) =>
+      request<{ messageId: number }>(`/admin/inbox/${id}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+    resolve: (id: number) => request<{ resolved: true }>(`/admin/inbox/${id}/resolve`, { method: 'POST', body: '{}' }),
+  },
+  flows: {
+    list: () => request<{ flows: FlowSummary[] }>('/admin/flows'),
+    get: (id: number) => request<{ flow: FlowDetail }>(`/admin/flows/${id}`),
+    create: (body: FlowInput) => request<{ flow: FlowDetail }>('/admin/flows', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: number, body: FlowInput) =>
+      request<{ flow: FlowDetail }>(`/admin/flows/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    remove: (id: number) => request<void>(`/admin/flows/${id}`, { method: 'DELETE' }),
+    publish: (id: number) => request<{ flow: FlowDetail }>(`/admin/flows/${id}/publish`, { method: 'POST', body: '{}' }),
+    unpublish: (id: number) => request<{ flow: FlowDetail }>(`/admin/flows/${id}/unpublish`, { method: 'POST', body: '{}' }),
+    responses: (id: number) =>
+      request<{
+        keys: string[];
+        rows: Array<{ phone: string; name: string; completedAt: string; answers: Record<string, string> }>;
+      }>(`/admin/flows/${id}/responses`),
   },
   cohorts: {
     list: () => request<{ cohorts: CohortSummary[] }>('/admin/cohorts'),
@@ -446,12 +586,15 @@ export const adminApi = {
         courseId?: number;
         status?: EnrollmentStatus;
         optedOut?: boolean;
+        archived?: boolean;
         search?: string;
         page?: number;
         pageSize?: number;
       } = {},
     ) => request<{ learners: Learner[] } & PageResult>(`/admin/learners${queryString(params)}`),
     get: (id: number) => request<LearnerDetail>(`/admin/learners/${id}`),
+    archive: (id: number) => request<{ archived: boolean }>(`/admin/learners/${id}/archive`, { method: 'POST', body: '{}' }),
+    unarchive: (id: number) => request<{ archived: boolean }>(`/admin/learners/${id}/unarchive`, { method: 'POST', body: '{}' }),
   },
   enrollments: {
     list: (

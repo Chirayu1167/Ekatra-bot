@@ -288,18 +288,11 @@ export function CourseBuilder({ onComplete, onClose, editingCourse }: CourseBuil
               <Input
                 value={newModuleTitle}
                 onChange={(e) => setNewModuleTitle(e.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    handleAddModule();
-                  }
-                }}
                 placeholder="New module title"
                 className="w-48"
               />
               <Button
                 onClick={handleAddModule}
-                type="button"
                 size="sm"
                 disabled={isSubmitting || isUploadingAudio}
               >
@@ -328,7 +321,6 @@ export function CourseBuilder({ onComplete, onClose, editingCourse }: CourseBuil
                   </div>
                   <Button
                     onClick={() => handleRemoveModule(moduleIndex)}
-                    type="button"
                     variant="outline"
                     size="sm"
                     className="text-destructive"
@@ -353,7 +345,6 @@ export function CourseBuilder({ onComplete, onClose, editingCourse }: CourseBuil
                           </span>
                           <Button
                             onClick={() => handleRemoveItem(moduleIndex, itemIndex)}
-                            type="button"
                             variant="outline"
                             size="sm"
                             className="text-destructive"
@@ -560,7 +551,6 @@ export function CourseBuilder({ onComplete, onClose, editingCourse }: CourseBuil
                                 <Button
                                   key={kind}
                                   onClick={() => handleAddItem(moduleIndex, kind)}
-                                  type="button"
                                   size="sm"
                                   variant="outline"
                                   disabled={isSubmitting || isUploadingAudio}
@@ -584,7 +574,6 @@ export function CourseBuilder({ onComplete, onClose, editingCourse }: CourseBuil
                       <Button
                         key={kind}
                         onClick={() => handleAddItem(moduleIndex, kind)}
-                        type="button"
                         size="sm"
                         variant="outline"
                         disabled={isSubmitting || isUploadingAudio}
