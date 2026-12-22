@@ -91,7 +91,8 @@ describe('course CSV import', () => {
     expect(r.fatal).toBeNull();
     expect(r.errors).toEqual([]);
     expect(r.lessons).toHaveLength(3);
-    expect(r.lessons[0]!.title).toBe('Day 1 · Why short messages work');
+    expect(r.lessons[0]!.title).toBe('Why short messages work');
+    expect(r.lessons.map((l) => l.day)).toEqual([1, 1, 2]);
   });
   it('rejects the whole file on any bad row', () => {
     const r = parseCourseCsv('lesson_title,lesson_text,quiz_question,option_a,option_b,correct\nOK,hi,,,,\nBad,hi,Q?,x,y,z');

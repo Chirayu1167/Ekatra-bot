@@ -1,3 +1,4 @@
+import { dayGate } from './dayPacing';
 import { query, transactional, withTransaction } from '../db/pg';
 import type { PgDb } from '../db/pg';
 import { Pool } from 'pg';
@@ -488,6 +489,11 @@ export class SchedulerService {
         `SELECT e.id AS enrollment_id, e.org_id, e.course_id, e.user_id,
                 e.last_delivered_position,
                 (SELECT COUNT(*) FROM lessons l WHERE l.course_id = e.course_id) AS lesson_count,
+                c.more_modules_coming AS ongoing, c.day_pacing, e.started_at,
+                COALESCE((SELECT l2.day FROM lessons l2
+                          WHERE l2.course_id = e.course_id AND l2.day IS NOT NULL
+                            AND l2.position <= e.last_delivered_position + 1
+                          ORDER BY l2.position DESC LIMIT 1), 1) AS next_day,
                 es.timezone AS es_timezone, es.daily_time AS es_daily, es.slots AS es_slots,
                 es.enabled AS es_enabled, es.last_slot_key,
                 cs.kind AS cs_kind, cs.daily_time AS cs_daily, cs.slots AS cs_slots,
@@ -531,6 +537,10 @@ export class SchedulerService {
                 };
         if (!sched.dailyTime && sched.slots.length === 0) continue; // unscheduled: NEXT only
         if (!isValidTimezone(sched.timezone)) continue;
+        // Day-paced course: a "Day N" lesson is not sent before its day, whatever the slot says.
+        if (r['day_pacing'] === true && !dayGate(r['started_at'] as string | Date, Number(r['next_day'] ?? 1), sched.timezone, new Date(nowMs)).unlocked) {
+          continue;
+        }
         const lastSlotKey = (r['last_slot_key'] as string | null) ?? null;
         const graceHours = Number(r['grace_hours'] ?? 6);
         const verdict = evaluateDue(nowMs, sched, lastSlotKey, graceHours);
@@ -539,7 +549,7 @@ export class SchedulerService {
             const claimed = await this.claimSlot(enrollmentId, verdict.slot.slotKey, tx);
             if (!claimed) return { claimed: false, inserted: false };
             const position = lastDelivered + 1;
-            const isFinal = position >= lessonCount;
+            const isFinal = position >= lessonCount && r['ongoing'] !== true;
             const { rowCount } = await query(
               tx,
               `INSERT INTO jobs (kind, dedupe_key, ref_type, ref_id, payload)

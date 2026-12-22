@@ -15,13 +15,22 @@ interface EnrollmentRow {
   completed_at: Date | string | null;
   course_title?: string;
   lesson_count?: number;
+  course_ongoing?: boolean;
+  course_quiz_retry?: boolean;
+  course_day_pacing?: boolean;
+  pacing_timezone?: string;
   consent_at: Date | string | null;
   consent_source: string | null;
   consent_admin_id: number | null;
 }
 
 const SELECT = `
-  SELECT e.*, c.title AS course_title,
+  SELECT e.*, c.title AS course_title, c.more_modules_coming AS course_ongoing,
+         c.quiz_retry AS course_quiz_retry, c.day_pacing AS course_day_pacing,
+         COALESCE((SELECT es.timezone FROM enrollment_schedules es WHERE es.enrollment_id = e.id),
+                  (SELECT cs.timezone FROM course_schedules cs WHERE cs.course_id = e.course_id),
+                  (SELECT o.default_timezone FROM organisations o WHERE o.id = e.org_id),
+                  'Asia/Kolkata') AS pacing_timezone,
          (SELECT COUNT(*) FROM lessons l WHERE l.course_id = e.course_id) AS lesson_count
   FROM enrollments e JOIN courses c ON c.id = e.course_id`;
 
@@ -47,6 +56,10 @@ function toSummary(row: EnrollmentRow): EnrollmentSummary {
     ...toEnrollment(row),
     courseTitle: row.course_title ?? '',
     lessonCount: Number(row.lesson_count ?? 0),
+    moreModulesComing: row.course_ongoing === true,
+    quizRetry: row.course_quiz_retry === true,
+    dayPacing: row.course_day_pacing === true,
+    pacingTimezone: row.pacing_timezone ?? 'Asia/Kolkata',
   };
 }
 
@@ -211,6 +224,13 @@ export class EnrollmentService {
          SET last_delivered_position = $1,
              status = CASE WHEN $2 THEN 'completed' ELSE status END,
              completed_at = CASE WHEN $2 THEN now() ELSE completed_at END,
+             -- Reaching the end of an ongoing program without completing: remember it, so the
+             -- learner can be told when new lessons arrive. Any other progress clears it.
+             caught_up_at = CASE
+               WHEN $2 THEN NULL
+               WHEN $1::int >= (SELECT COUNT(*)::int FROM lessons l WHERE l.course_id = enrollments.course_id)
+                 THEN COALESCE(caught_up_at, now())
+               ELSE NULL END,
              updated_at = now()
          WHERE id = $3 AND org_id = $4 AND status = 'active' AND last_delivered_position = $5`,
         [to, isFinal, enrollmentId, orgId, from],
@@ -351,10 +371,52 @@ export class EnrollmentService {
     if (!(await this.mustOwn(orgId, enrollmentId))) return false;
     const { rows } = await query<{ one: number }>(
       this.db,
-      'SELECT 1 AS one FROM quiz_answers WHERE enrollment_id = $1 AND position = $2',
+      'SELECT 1 AS one FROM quiz_answers WHERE enrollment_id = $1 AND position = $2 AND resolved = true',
       [enrollmentId, position],
     );
     return rows.length > 0;
+  }
+
+  /**
+   * Grade one quiz answer with optional retry.
+   *  - first answer, right (or retry off): stored and resolved, as before;
+   *  - first answer, wrong, retry on: stored unresolved ("retry"), NEXT stays locked;
+   *  - second answer after an unresolved wrong one: stored and resolved ("correct" / "revealed");
+   *  - any answer once resolved: ignored ("already").
+   */
+  async recordQuizAttempt(
+    orgId: number,
+    enrollmentId: number,
+    position: number,
+    chosen: number,
+    correct: boolean,
+    retryAllowed: boolean,
+  ): Promise<'correct' | 'retry' | 'revealed' | 'already'> {
+    if (!(await this.mustOwn(orgId, enrollmentId))) return 'already';
+    return transactional(this.db, async (tx) => {
+      const { rows } = await query<{ resolved: boolean }>(
+        tx,
+        'SELECT resolved FROM quiz_answers WHERE enrollment_id = $1 AND position = $2 FOR UPDATE',
+        [enrollmentId, position],
+      );
+      const existing = rows[0];
+      if (existing?.resolved) return 'already';
+      if (!existing) {
+        const resolved = correct || !retryAllowed;
+        await query(
+          tx,
+          'INSERT INTO quiz_answers (enrollment_id, position, chosen, correct, attempts, resolved) VALUES ($1, $2, $3, $4, 1, $5)',
+          [enrollmentId, position, chosen, correct, resolved],
+        );
+        return correct ? 'correct' : resolved ? 'revealed' : 'retry';
+      }
+      await query(
+        tx,
+        'UPDATE quiz_answers SET chosen = $3, correct = $4, attempts = 2, resolved = true, answered_at = now() WHERE enrollment_id = $1 AND position = $2',
+        [enrollmentId, position, chosen, correct],
+      );
+      return correct ? 'correct' : 'revealed';
+    });
   }
 
   /** Record a quiz answer. Re-answers are ignored (first answer unlocks NEXT). */

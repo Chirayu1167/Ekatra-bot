@@ -19,6 +19,15 @@ import type { BroadcastService } from '../services/broadcast.service';
 import { createCourseAudioUploadController } from '../controllers/courseMedia.controller';
 import { createBroadcastController } from '../controllers/broadcast.controller';
 import { createMicrolearnController } from '../controllers/microlearn.controller';
+import { createStudioController } from '../controllers/studio.controller';
+import { createChannelsController } from '../controllers/channels.controller';
+import { createChatController } from '../controllers/chat.controller';
+import type { ChatService } from '../services/chat.service';
+import type { PaymentService } from '../services/payment.service';
+import type { TemplateService } from '../services/templates.service';
+import type { FlowService } from '../services/flow.service';
+import type { HandoffService } from '../services/handoff.service';
+import type { ProgramService } from '../services/program.service';
 import type { PeopleService } from '../services/people.service';
 import type { DashboardService } from '../services/dashboard.service';
 
@@ -43,6 +52,14 @@ export interface AdminRouterOptions {
   broadcasts?: BroadcastService;
   /** Cohorts + learner CSV import (ported from MicroLearn). Omit to leave those routes off. */
   people?: PeopleService;
+  /** Keyword flows, handoff inbox and learner/program tools. Omit to leave those routes off. */
+  payments?: PaymentService;
+  templates?: TemplateService;
+  /** Chat History page. Omit to leave /admin/chats off. */
+  chats?: ChatService;
+  flows?: FlowService;
+  handoffs?: HandoffService;
+  programs?: ProgramService;
   /** Staff overview aggregate. Omit to leave /admin/summary off. */
   dashboard?: DashboardService;
   /** Publicly served media folder used for course audio uploads. */
@@ -75,6 +92,12 @@ export function createAdminRouter({
   broadcasts,
   people,
   dashboard,
+  flows,
+  handoffs,
+  programs,
+  payments,
+  templates,
+  chats,
   mediaDir,
   publicBaseUrl,
   bootstrapKey,
@@ -109,6 +132,49 @@ export function createAdminRouter({
   router.post('/courses/:id/duplicate', manageUsers, m.duplicateCourse);
   router.post('/courses/:id/archive', manageUsers, m.archiveCourse);
   router.post('/courses/:id/unarchive', manageUsers, m.unarchiveCourse);
+  if (chats) {
+    const chat = createChatController({ auth, chats });
+    router.get('/chats', manageUsers, chat.list);
+    router.get('/chats/:id', manageUsers, chat.get);
+    router.post('/chats/:id/reply', manageUsers, chat.reply);
+    router.post('/chats/:id/resolve', manageUsers, chat.resolve);
+  }
+  const ch = createChannelsController({ auth, payments, templates });
+  if (payments) {
+    router.post('/courses/:id/price', manageUsers, ch.setPrice);
+    router.get('/payments', manageUsers, ch.listPayments);
+  }
+  if (templates) {
+    router.get('/message-templates', manageUsers, ch.listTemplates);
+    router.post('/message-templates', manageUsers, ch.createTemplate);
+    router.post('/message-templates/:sid/submit', manageUsers, ch.submitTemplate);
+  }
+  const st = createStudioController({ auth, courses, flows, handoffs, programs });
+  router.post('/courses/:id/ongoing', manageUsers, st.setOngoing);
+  router.post('/courses/:id/settings', manageUsers, st.courseSettings);
+  if (programs) {
+    router.post('/courses/:id/notify-new-lessons', manageUsers, st.notifyNewLessons);
+    router.post('/courses/:id/test-run', manageUsers, st.testRun);
+    router.post('/learners/:id/archive', manageUsers, st.archiveLearner);
+    router.post('/learners/:id/unarchive', manageUsers, st.unarchiveLearner);
+  }
+  if (flows) {
+    router.get('/flows', manageUsers, st.listFlows);
+    router.post('/flows', manageUsers, st.createFlow);
+    router.get('/flows/:id', manageUsers, st.getFlow);
+    router.put('/flows/:id', manageUsers, st.updateFlow);
+    router.delete('/flows/:id', manageUsers, st.deleteFlow);
+    router.post('/flows/:id/publish', manageUsers, st.publishFlow);
+    router.post('/flows/:id/unpublish', manageUsers, st.unpublishFlow);
+    router.get('/flows/:id/responses', manageUsers, st.flowResponses);
+    router.get('/flows/:id/responses.csv', manageUsers, st.flowResponsesCsv);
+  }
+  if (handoffs) {
+    router.get('/inbox', manageUsers, st.listInbox);
+    router.get('/inbox/:id', manageUsers, st.getInbox);
+    router.post('/inbox/:id/reply', manageUsers, st.replyInbox);
+    router.post('/inbox/:id/resolve', manageUsers, st.resolveInbox);
+  }
   router.get('/courses', c.listCourses);
   router.post('/courses', manageUsers, c.createCourse);
   router.get('/courses/:id', c.getCourse);

@@ -1,6 +1,15 @@
 import dotenv from 'dotenv';
 import { createApp } from './app';
 import { PeopleService } from './services/people.service';
+import { Chatbot } from './bot/chatbot';
+import { CourseBot } from './bot/courseBot';
+import { PaymentService } from './services/payment.service';
+import { ChatService } from './services/chat.service';
+import { TemplateService } from './services/templates.service';
+import type { FetchLike } from './services/telegram.service';
+import { FlowService } from './services/flow.service';
+import { HandoffService } from './services/handoff.service';
+import { ProgramService } from './services/program.service';
 import { DashboardService } from './services/dashboard.service';
 import {
   assertProductionIngress,
@@ -74,7 +83,20 @@ const broadcasts = new BroadcastService(db, optOuts, inbound, outbound, jobs, en
 // Dead-letter scope needs the same stores the worker uses (no sending here).
 const deadLetters = new DeadLetterService(db, outbound, jobs, optOuts, enrollments, courses);
 const people = new PeopleService(db);
+const flows = new FlowService(db);
+const handoffs = new HandoffService(db, inbound, outbound, jobs);
+const programs = new ProgramService(db, inbound, outbound, jobs);
 const dashboard = new DashboardService(db);
+
+// Optional channels, all configured by environment variables and off when they are not set.
+const fetchFn: FetchLike = (url, init) => fetch(url, init);
+const stripeConfig =
+  env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.PUBLIC_BASE_URL
+    ? { secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, publicBaseUrl: env.PUBLIC_BASE_URL }
+    : undefined;
+const payments = new PaymentService(db, stripeConfig, fetchFn);
+const templates = new TemplateService({ accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN }, fetchFn);
+const portalSecret = env.PORTAL_SECRET ?? env.CERTIFICATE_SECRET;
 
 // NOTE: the API process never sends WhatsApp messages and never runs the bot:
 // the webhook only accepts inbound events durably (see whatsapp.controller) and
@@ -85,6 +107,27 @@ const certificates = new CertificateService(
   env.CERTIFICATE_SECRET ??
     crypto.createHash('sha256').update(`${env.TWILIO_AUTH_TOKEN}:certificates`).digest('hex'),
 );
+
+/** Tell a learner their payment arrived (free text, so only inside the 24-hour window). */
+async function notifyPaymentGranted(grant: { orgId: number; userId: string; courseId: number }): Promise<void> {
+  const lastSeen = await inbound.lastSeenAt(grant.userId);
+  if (!lastSeen || Date.now() - new Date(lastSeen).getTime() > 24 * 60 * 60 * 1000) return;
+  const course = await courses.getCourse(grant.orgId, grant.courseId);
+  const { message } = await outbound.create({
+    idempotencyKey: `payment-granted:${grant.userId}:${grant.courseId}`,
+    orgId: grant.orgId,
+    userId: grant.userId,
+    kind: 'system',
+    messages: [{ text: `✅ Payment received${course ? ` for *${course.title}*` : ''}. Send *START COURSE* to begin.` }],
+  });
+  await jobs.enqueue({
+    kind: 'outbound_send',
+    dedupeKey: `outbound:${message.id}`,
+    refType: 'outbound_messages',
+    refId: message.id,
+    payload: { messageId: message.id },
+  });
+}
 
 async function buildApp() {
   if (shouldRunMigrationsAtStartup(env)) {
@@ -116,6 +159,17 @@ async function buildApp() {
     outbound,
     orgs,
     certificates,
+    ...(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET && { telegram: { secret: env.TELEGRAM_WEBHOOK_SECRET } }),
+    ...(stripeConfig && { stripe: { payments, webhookSecret: stripeConfig.webhookSecret, onGranted: notifyPaymentGranted } }),
+    ...(portalSecret && env.PUBLIC_BASE_URL && {
+      portal: {
+        // The page only renders what the bot answers, so it is the same bot the worker runs.
+        bot: new CourseBot({ courses, enrollments, optOuts, orgs, fallback: new Chatbot(), flows, handoffs, payments, learnerName: (u) => learners.getName(u) }),
+        courses,
+        enrollments,
+        secret: portalSecret,
+      },
+    }),
     ...(adminOn && {
       admin: {
         db,
@@ -131,6 +185,12 @@ async function buildApp() {
         broadcasts,
         people,
         dashboard,
+        payments,
+        templates,
+        chats: new ChatService(db, inbound, outbound, jobs),
+        flows,
+        handoffs,
+        programs,
         schedules,
         deadLetters,
         mediaDir: env.MEDIA_DIR,

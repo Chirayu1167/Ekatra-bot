@@ -153,7 +153,7 @@ export async function harness(pg: Pool, fresh = true) {
     ],
   });
   await courses.publish(orgId, course.id);
-  return { db, pool: pg, app, say, sender, llm, courses, enrollments, certificates, learners, course, orgs, orgId, request };
+  return { db, pool: pg, app, say, sender, llm, courses, enrollments, certificates, learners, course, orgs, orgId, request, processor, inbound, jobs, outbound };
 }
 
 export type Harness = Awaited<ReturnType<typeof harness>>;

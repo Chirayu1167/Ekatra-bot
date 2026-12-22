@@ -69,6 +69,17 @@ const envSchema = z.object({
   TWILIO_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
   // Signs certificate links. Defaults to a value derived from TWILIO_AUTH_TOKEN if unset.
   CERTIFICATE_SECRET: z.string().min(16, 'CERTIFICATE_SECRET must be at least 16 characters').optional(),
+  // Telegram channel (optional). Token from @BotFather; the secret is sent back by Telegram on every webhook call.
+  TELEGRAM_BOT_TOKEN: z.string().min(20, 'TELEGRAM_BOT_TOKEN looks too short').optional(),
+  TELEGRAM_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{16,256}$/, 'TELEGRAM_WEBHOOK_SECRET must be 16-256 characters: letters, digits, _ or -')
+    .optional(),
+  // Paid courses via Stripe Checkout (optional).
+  STRIPE_SECRET_KEY: z.string().min(10, 'STRIPE_SECRET_KEY looks too short').optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(10, 'STRIPE_WEBHOOK_SECRET looks too short').optional(),
+  // Signs the web learning-page links (falls back to CERTIFICATE_SECRET). Omit both to leave the page off.
+  PORTAL_SECRET: z.string().min(16, 'PORTAL_SECRET must be at least 16 characters').optional(),
   // Certificate resend cooldown (minutes). A second resend of the same certificate inside this
   // window returns 409 and sends nothing. Default 10.
   CERT_RESEND_COOLDOWN_MINUTES: z.coerce.number().int().min(1).max(10080).default(10),

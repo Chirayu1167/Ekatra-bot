@@ -118,8 +118,11 @@ export function createMicrolearnController({ auth, courses, people, dashboard }:
         description: body.description,
         lessons: parsed.lessons,
       });
+      // A sheet with more than one distinct "day" is a day-paced course: switch pacing on.
+      const days = new Set(parsed.lessons.map((l) => l.day).filter((d) => d != null));
+      const finished = days.size > 1 ? await courses.setSettings(orgId(req), course.id, { dayPacing: true }) : course;
       await audit(req, 'course.import', `course:${course.id} lessons:${parsed.lessons.length}`);
-      res.status(201).location(`/admin/courses/${course.id}`).json({ course });
+      res.status(201).location(`/admin/courses/${course.id}`).json({ course: finished });
     }) satisfies RequestHandler,
 
     courseTemplate: ((_req, res) => {

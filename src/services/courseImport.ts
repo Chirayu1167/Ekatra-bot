@@ -7,8 +7,8 @@ import { columnIndex, parseCsv } from './csv';
  *   day, day_title, lesson_title, lesson_text, media_url, media_type,
  *   quiz_question, option_a..option_d, correct, explanation
  *
- * Ekatra has no "day" level, so the day is folded into the lesson title ("Day 2 · Title"); the
- * `day_title` column is accepted so a MicroLearn sheet imports unchanged, but it is not stored.
+ * The `day` column becomes the lesson's "Day N" (used by day-based pacing); the `day_title`
+ * column is accepted so a MicroLearn sheet imports unchanged, but it is not stored.
  * Every row is validated with the same schema the admin API uses; the import is all-or-nothing:
  * any bad row rejects the file and nothing is written, so a half-imported course never exists.
  */
@@ -128,9 +128,9 @@ export function parseCourseCsv(text: string): CourseImportResult {
 
     if (items.length === 0 && problems.length === 0) problems.push('the lesson has no text, media or quiz');
 
-    const fullTitle = truncate(day ? `Day ${Number(day)} · ${title}` : title, LIMITS.lessonTitleMax);
+    const fullTitle = truncate(title, LIMITS.lessonTitleMax);
     if (problems.length === 0) {
-      const parsed = lessonCreateSchema.safeParse({ title: fullTitle, items });
+      const parsed = lessonCreateSchema.safeParse({ title: fullTitle, items, ...(day ? { day: Number(day) } : {}) });
       if (parsed.success) lessons.push(parsed.data);
       else {
         for (const issue of parsed.error.issues) {

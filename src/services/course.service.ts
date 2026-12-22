@@ -22,6 +22,9 @@ interface CourseRow {
   description: string;
   status: CourseStatus;
   lesson_count: number;
+  more_modules_coming?: boolean;
+  quiz_retry?: boolean;
+  day_pacing?: boolean;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -31,6 +34,7 @@ interface LessonRow {
   course_id: number;
   position: number;
   title: string;
+  day: number | null;
 }
 
 interface ItemRow {
@@ -43,7 +47,7 @@ interface ItemRow {
 }
 
 const COURSE_SELECT = `
-  SELECT c.id, c.org_id, c.slug, c.title, c.description, c.status, c.created_at, c.updated_at,
+  SELECT c.id, c.org_id, c.slug, c.title, c.description, c.status, c.more_modules_coming, c.quiz_retry, c.day_pacing, c.created_at, c.updated_at,
          (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
   FROM courses c`;
 
@@ -56,6 +60,9 @@ function toCourse(row: CourseRow): Course {
     description: row.description,
     status: row.status,
     lessonCount: Number(row.lesson_count),
+    moreModulesComing: row.more_modules_coming === true,
+    quizRetry: row.quiz_retry === true,
+    dayPacing: row.day_pacing === true,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -153,7 +160,7 @@ export class CourseService {
     if (!course) return undefined;
     const { rows: lessonRows } = await query<LessonRow>(
       this.db,
-      'SELECT id, course_id, position, title FROM lessons WHERE course_id = $1 ORDER BY position',
+      'SELECT id, course_id, position, title, day FROM lessons WHERE course_id = $1 ORDER BY position',
       [id],
     );
     const { rows: itemRows } = await query<ItemRow>(
@@ -168,6 +175,7 @@ export class CourseService {
       courseId: l.course_id,
       position: l.position,
       title: l.title,
+      day: l.day,
       items: itemRows.filter((i) => i.lesson_id === l.id).map(toItem),
     }));
     return { ...course, lessons };
@@ -210,6 +218,44 @@ export class CourseService {
     return this.mustGetDetail(orgId, id);
   }
 
+  /**
+   * Mark a course as an ongoing program (more modules are coming) or not. Learners who reach the
+   * last lesson of an ongoing program wait instead of finishing; switching it off lets the next
+   * NEXT complete them (and issue the certificate) as usual.
+   */
+  async setOngoing(orgId: number, id: number, ongoing: boolean): Promise<CourseDetail> {
+    await this.mustGetCourse(orgId, id);
+    await query(this.db, 'UPDATE courses SET more_modules_coming = $1, updated_at = now() WHERE id = $2 AND org_id = $3', [ongoing, id, orgId]);
+    return this.mustGetDetail(orgId, id);
+  }
+
+  /** Course-level learning settings: quiz retry and day-based pacing. */
+  async setSettings(orgId: number, id: number, patch: { quizRetry?: boolean; dayPacing?: boolean }): Promise<CourseDetail> {
+    await this.mustGetCourse(orgId, id);
+    await query(
+      this.db,
+      `UPDATE courses SET quiz_retry = COALESCE($1, quiz_retry), day_pacing = COALESCE($2, day_pacing), updated_at = now()
+       WHERE id = $3 AND org_id = $4`,
+      [patch.quizRetry ?? null, patch.dayPacing ?? null, id, orgId],
+    );
+    return this.mustGetDetail(orgId, id);
+  }
+
+  /**
+   * The "Day N" a lesson opens on: its own day, else the nearest earlier lesson's day, else 1.
+   * Only meaningful for day-paced courses.
+   */
+  async unlockDay(orgId: number, courseId: number, position: number): Promise<number> {
+    if (!(await this.getCourse(orgId, courseId))) return 1;
+    const { rows } = await query<{ d: number | null }>(
+      this.db,
+      `SELECT day AS d FROM lessons WHERE course_id = $1 AND position <= $2 AND day IS NOT NULL
+       ORDER BY position DESC LIMIT 1`,
+      [courseId, position],
+    );
+    return rows[0]?.d ?? 1;
+  }
+
   /** Idempotent. A course needs at least one lesson before learners can see it. */
   async publish(orgId: number, id: number): Promise<CourseDetail> {
     const course = await this.mustGetCourse(orgId, id);
@@ -239,7 +285,7 @@ export class CourseService {
     return this.createCourse(orgId, {
       title,
       description: source.description,
-      lessons: source.lessons.map((lesson) => ({ title: lesson.title, items: lesson.items })),
+      lessons: source.lessons.map((lesson) => ({ title: lesson.title, items: lesson.items, day: lesson.day })),
     });
   }
 
@@ -313,6 +359,9 @@ export class CourseService {
           lessonId,
         ]);
       }
+      if (patch.day !== undefined) {
+        await query(tx, 'UPDATE lessons SET day = $1, updated_at = now() WHERE id = $2', [patch.day, lessonId]);
+      }
       if (patch.items !== undefined) {
         await query(tx, 'DELETE FROM lesson_items WHERE lesson_id = $1', [lessonId]);
         await this.insertItemsTx(tx, lessonId, patch.items);
@@ -356,7 +405,7 @@ export class CourseService {
     if (!(await this.getCourse(orgId, courseId))) return undefined;
     const { rows } = await query<LessonRow>(
       this.db,
-      'SELECT id, course_id, position, title FROM lessons WHERE course_id = $1 AND position = $2',
+      'SELECT id, course_id, position, title, day FROM lessons WHERE course_id = $1 AND position = $2',
       [courseId, position],
     );
     const row = rows[0];
@@ -371,6 +420,7 @@ export class CourseService {
       courseId: row.course_id,
       position: row.position,
       title: row.title,
+      day: row.day,
       items: items.map(toItem),
     };
   }
@@ -412,7 +462,7 @@ export class CourseService {
   private async mustGetLessonRow(courseId: number, lessonId: number): Promise<LessonRow> {
     const { rows } = await query<LessonRow>(
       this.db,
-      'SELECT id, course_id, position, title FROM lessons WHERE id = $1 AND course_id = $2',
+      'SELECT id, course_id, position, title, day FROM lessons WHERE id = $1 AND course_id = $2',
       [lessonId, courseId],
     );
     const row = rows[0];
@@ -459,8 +509,8 @@ export class CourseService {
   ): Promise<void> {
     const { rows } = await query<{ id: number }>(
       tx,
-      'INSERT INTO lessons (course_id, position, title) VALUES ($1, $2, $3) RETURNING id',
-      [courseId, position, lesson.title],
+      'INSERT INTO lessons (course_id, position, title, day) VALUES ($1, $2, $3, $4) RETURNING id',
+      [courseId, position, lesson.title, lesson.day ?? null],
     );
     await this.insertItemsTx(tx, (rows[0] as { id: number }).id, lesson.items);
   }

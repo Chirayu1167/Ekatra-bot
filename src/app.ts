@@ -12,6 +12,9 @@ import { createStatusCallbackRouter } from './routes/statusCallback';
 import type { StatusCallbackControllerDeps } from './controllers/statusCallback.controller';
 import { createRegistrationRouter } from './routes/registration';
 import { createCertificatesRouter, createVerifyRouter } from './routes/certificates';
+import { createTelegramRouter } from './routes/telegram';
+import { createPortalRouter, type PortalRouterOptions } from './routes/portal';
+import { verifyStripeSignature, type PaymentService } from './services/payment.service';
 import type { CertificateService } from './services/certificate.service';
 import type { LearnerService } from './services/learner.service';
 import type { OptOutService } from './services/optout.service';
@@ -41,6 +44,12 @@ export const ROUTE_INVENTORY: { method: string; path: string; protection: string
   { method: 'POST', path: '/register', protection: 'public:rate-limited' },
   { method: 'GET', path: '/certificates/:file', protection: 'public:capability-url' },
   { method: 'GET', path: '/verify/:code', protection: 'public:capability-url' },
+  { method: 'POST', path: '/webhooks/telegram', protection: 'telegram-secret' },
+  { method: 'POST', path: '/webhooks/stripe', protection: 'stripe-signature' },
+  { method: 'GET', path: '/pay/success', protection: 'public:page' },
+  { method: 'GET', path: '/pay/cancelled', protection: 'public:page' },
+  { method: 'GET', path: '/learn/:token', protection: 'public:capability-url' },
+  { method: 'POST', path: '/learn/:token', protection: 'public:capability-url' },
   { method: 'POST', path: '/webhooks/whatsapp', protection: 'twilio-signature' },
   { method: 'POST', path: '/webhooks/whatsapp/status', protection: 'twilio-signature' },
   { method: 'GET', path: '/admin/courses', protection: 'admin:role' },
@@ -112,6 +121,34 @@ export const ROUTE_INVENTORY: { method: string; path: string; protection: string
   { method: 'GET', path: '/admin/broadcasts', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/broadcasts/send', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/broadcasts/:id/cancel', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/ongoing', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/notify-new-lessons', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/test-run', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/:id/archive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/:id/unarchive', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'PUT', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows/:id/publish', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows/:id/unpublish', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id/responses', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id/responses.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/inbox', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/inbox/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/inbox/:id/reply', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/inbox/:id/resolve', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/settings', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/price', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/payments', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/message-templates', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/message-templates', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/message-templates/:sid/submit', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/chats', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/chats/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/chats/:id/reply', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/chats/:id/resolve', protection: 'admin:manage-users' },
   // GET /media/* is static middleware (public by design), not a route layer: see inventory doc.
 ];
 
@@ -143,6 +180,16 @@ export interface AppDeps {
   optOuts?: OptOutService;
   outbound?: OutboundService;
   certificates?: CertificateService;
+  /** Telegram channel: webhook secret. Omit to leave /webhooks/telegram off. */
+  telegram?: { secret: string };
+  /** Stripe Checkout webhook. `onGranted` tells the learner their payment arrived. */
+  stripe?: {
+    payments: PaymentService;
+    webhookSecret: string;
+    onGranted: (grant: { orgId: number; userId: string; courseId: number }) => Promise<void>;
+  };
+  /** Web learning page (/learn/:token). Omit to leave it off. */
+  portal?: Omit<PortalRouterOptions, 'logger'>;
   /** Folder served publicly at /media so Twilio can fetch lesson attachments. */
   mediaDir?: string;
   /** Built admin console directory; omitted when the console is not deployed. */
@@ -264,6 +311,48 @@ export function createApp(deps: AppDeps): Express {
   if (deps.certificates) app.use('/certificates', createCertificatesRouter(deps.certificates));
   // Public verification page for a certificate code (name, course, date only; never a phone).
   if (deps.certificates) app.use('/verify', createVerifyRouter(deps.certificates));
+
+  if (deps.telegram) {
+    app.use(
+      '/webhooks/telegram',
+      failureLimiter,
+      createTelegramRouter({ inbound: deps.inbound, jobs: deps.jobs, logger, secret: deps.telegram.secret }),
+    );
+  }
+  if (deps.stripe) {
+    const stripe = deps.stripe;
+    // Raw body: the signature covers the exact bytes Stripe sent.
+    app.post('/webhooks/stripe', failureLimiter, express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+      const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (!verifyStripeSignature(raw, req.header('stripe-signature'), stripe.webhookSecret)) {
+        res.status(400).json({ error: { code: 'bad_signature', message: 'Invalid signature' } });
+        return;
+      }
+      let event: unknown;
+      try {
+        event = JSON.parse(raw.toString('utf8'));
+      } catch {
+        res.status(400).json({ error: { code: 'bad_request', message: 'Invalid JSON' } });
+        return;
+      }
+      const result = await stripe.payments.handleEvent(event);
+      if (result.granted && result.orgId !== undefined && result.userId && result.courseId !== undefined) {
+        await stripe
+          .onGranted({ orgId: result.orgId, userId: result.userId, courseId: result.courseId })
+          .catch((err: unknown) => logger.warn('stripe.notify.failed', { error: err instanceof Error ? err.message : String(err) }));
+      }
+      res.status(200).json({ received: true });
+    });
+    const page = (title: string, text: string) =>
+      `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:system-ui;text-align:center;padding:15vh 24px"><h1>${title}</h1><p>${text}</p></body></html>`;
+    app.get('/pay/success', (_req, res) => {
+      res.type('html').send(page('Payment received ✅', 'Go back to the chat and send START COURSE to begin.'));
+    });
+    app.get('/pay/cancelled', (_req, res) => {
+      res.type('html').send(page('Payment cancelled', 'No money was taken. Go back to the chat to try again.'));
+    });
+  }
+  if (deps.portal) app.use('/learn', createPortalRouter({ ...deps.portal, logger }));
 
   app.use(
     '/webhooks/whatsapp',

@@ -11,6 +11,11 @@ import { pdfSupported } from '../routes/certificates';
 import type { ChatbotInput, ChatbotReply, DeliveryAction, MessageHandler } from './chatbot';
 import { parseCommand, parseKeyword } from './commands';
 import { renderLesson } from './lessonRenderer';
+import type { FlowService } from '../services/flow.service';
+import { HUMAN_WORDS, normalizeKeyword } from '../services/flowEngine';
+import type { HandoffService } from '../services/handoff.service';
+import { dayGate, formatOpensOn } from '../services/dayPacing';
+import type { PaymentService } from '../services/payment.service';
 
 export const COMMAND_HELP = [
   'Course commands:',
@@ -20,6 +25,7 @@ export const COMMAND_HELP = [
   'PAUSE / RESUME – pause or continue',
   'PROGRESS – see how far you are',
   'CERTIFICATE – get your certificate after finishing a course',
+  'HUMAN – talk to a person',
   "Or just type a question about your course and I'll answer it.",
 ].join('\n');
 
@@ -149,6 +155,14 @@ export interface CourseBotDeps {
   certificates?: CertificateService;
   /** Public base URL used to build certificate links (Twilio must be able to fetch the PDF). */
   publicBaseUrl?: string | undefined;
+  /** Keyword-triggered conversation flows. Omit to leave flows off. */
+  flows?: FlowService | undefined;
+  /** "Talk to a person" requests. Omit to leave the human handoff off. */
+  handoffs?: HandoffService | undefined;
+  /** Paid courses (Stripe). Omit to treat every course as free. */
+  payments?: PaymentService | undefined;
+  /** Builds the learner's web learning-page link; omit to leave the LINK command off. */
+  portalUrl?: ((userId: string, orgId: number) => string) | undefined;
   /** Display name lookup for certificate messages. */
   learnerName?: (userId: string) => string | Promise<string>;
 }
@@ -180,8 +194,16 @@ export class CourseBot implements MessageHandler {
   private readonly certificates: CertificateService | undefined;
   private readonly publicBaseUrl: string | undefined;
   private readonly learnerName: (userId: string) => string | Promise<string>;
+  private readonly flows: FlowService | undefined;
+  private readonly handoffs: HandoffService | undefined;
+  private readonly payments: PaymentService | undefined;
+  private readonly portalUrl: ((userId: string, orgId: number) => string) | undefined;
 
   constructor(deps: CourseBotDeps) {
+    this.payments = deps.payments;
+    this.portalUrl = deps.portalUrl;
+    this.flows = deps.flows;
+    this.handoffs = deps.handoffs;
     this.courses = deps.courses;
     this.enrollments = deps.enrollments;
     this.optOuts = deps.optOuts;
@@ -337,6 +359,9 @@ export class CourseBot implements MessageHandler {
       );
     }
 
+    const early = await this.handoffOrFlow(input);
+    if (early) return early;
+
     const command = parseCommand(input.text);
     switch (command?.name) {
       case 'courses':
@@ -379,6 +404,47 @@ export class CourseBot implements MessageHandler {
         );
       }
     }
+  }
+
+  /**
+   * Human handoff and keyword flows. While a "talk to a person" request is open the bot stays
+   * quiet (the learner can type BOT to come back); an active flow takes the learner's reply;
+   * a flow keyword starts a flow. Everything else falls through to the normal commands.
+   */
+  private async handoffOrFlow(input: ChatbotInput): Promise<ChatbotReply | null> {
+    if (!this.handoffs && !this.flows && !this.portalUrl) return null;
+    const orgId = await this.resolveOrgId(input.userId);
+    const word = normalizeKeyword(input.text);
+
+    if (this.handoffs) {
+      if (await this.handoffs.hasOpen(orgId, input.userId)) {
+        if (word === 'bot') {
+          await this.handoffs.closeForUser(orgId, input.userId);
+          return say("You're back with the course assistant. Send COURSES or NEXT to continue.");
+        }
+        return { text: '', noSend: true }; // a person is handling this chat
+      }
+      if (HUMAN_WORDS.has(word)) {
+        await this.handoffs.open(orgId, input.userId, 'learner asked for a person');
+        return say(
+          'Thanks! A person from our team will reply here soon. Send BOT any time to go back to the course assistant.',
+        );
+      }
+    }
+
+    if (this.portalUrl && (word === 'link' || word === 'web' || word === 'website')) {
+      return say(`Your learning page 👇\n${this.portalUrl(input.userId, orgId)}\n\nThe link is personal. Please don't share it.`);
+    }
+
+    if (this.flows) {
+      const result = await this.flows.handleInbound(orgId, input.userId, input.text, await this.learnerName(input.userId));
+      if (result) {
+        if (result.handoff && this.handoffs) await this.handoffs.open(orgId, input.userId, `flow: ${result.flowName}`);
+        const messages = result.messages.filter((m) => m.trim() !== '').map((text) => ({ text }));
+        if (messages.length > 0) return fromMessages(messages);
+      }
+    }
+    return null;
   }
 
   // ---- STOP / START (opt-out) -----------------------------------------------------------
@@ -509,6 +575,20 @@ export class CourseBot implements MessageHandler {
       );
     }
 
+    if (this.payments) {
+      const price = await this.payments.priceOf(orgId, course.id);
+      if (price && !(await this.payments.hasPaid(orgId, userId, course.id))) {
+        if (!this.payments.enabled) {
+          return say(`*${course.title}* is a paid course, but payments are not set up yet. Please contact us.`);
+        }
+        const url = await this.payments.createCheckoutLink(orgId, userId, course.id);
+        const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: price.currency.toUpperCase() }).format(price.cents / 100);
+        return say(
+          `*${course.title}* costs ${amount}.\n\nPay securely here:\n${url}\n\nAfter you pay, send *START ${course.id}* to begin.`,
+        );
+      }
+    }
+
     const active = await this.enrollments.findActive(orgId, userId);
     if (active) return this.busy(active);
 
@@ -601,6 +681,12 @@ export class CourseBot implements MessageHandler {
     }
 
     const position = active.lastDeliveredPosition + 1;
+    if (position > active.lessonCount && active.moreModulesComing) {
+      // Ongoing program: the learner has everything that exists so far. Wait for more.
+      return say(
+        `You're all caught up on *${active.courseTitle}* 🎉\n\nMore lessons are coming. We'll message you when they're ready.`,
+      );
+    }
     if (position > active.lessonCount) {
       // Everything was already delivered (only reachable if completion was never recorded).
       await this.enrollments.complete(orgId, active.id);
@@ -628,11 +714,26 @@ export class CourseBot implements MessageHandler {
       lesson.items,
       this.buttons,
     );
-    const isFinal = position === active.lessonCount;
+    if (active.dayPacing && position <= active.lessonCount) {
+      const day = await this.courses.unlockDay(orgId, active.courseId, position);
+      const gate = dayGate(active.startedAt, day, active.pacingTimezone);
+      if (!gate.unlocked) {
+        return say(
+          `Day ${day} of *${active.courseTitle}* opens on ${formatOpensOn(gate.opensOn)}. ` +
+            `We'll send your next lesson then, or send NEXT once it's open.`,
+        );
+      }
+    }
+    const isFinal = position === active.lessonCount && !active.moreModulesComing;
     // The certificate rides with the final lesson. Its link is signed from the enrollment id, so
     // it exists before the record does; the record itself is written once, after delivery.
     // Lock, update and commit inside advance/issue; the send already happened in the controller.
     if (isFinal) messages.push(...(await this.certificateMessages(active)));
+    else if (position === active.lessonCount && active.moreModulesComing) {
+      messages.push({
+        text: `That's everything for now in *${active.courseTitle}*. More lessons are coming. We'll message you when they're ready.`,
+      });
+    }
 
     return fromMessages(
       messages,
@@ -887,13 +988,19 @@ export class CourseBot implements MessageHandler {
       return say(`Please answer with one of: ${letters.join(', ')}.`);
     }
     const correct = quiz.options.findIndex((o) => o.correct === true);
-    await this.enrollments.recordQuizAnswer(
+    const outcome = await this.enrollments.recordQuizAttempt(
       orgId,
       enrollment.id,
       enrollment.lastDeliveredPosition,
       chosen,
       correct !== -1 && chosen === correct,
+      enrollment.quizRetry && correct !== -1,
     );
+    if (outcome === 'retry') {
+      return say(
+        `❌ Not quite. You have one more try!\n\nReply with ${letters.join(', ')}.`,
+      );
+    }
     const next =
       enrollment.status === 'completed'
         ? 'Send *CERTIFICATE* to get your certificate.'

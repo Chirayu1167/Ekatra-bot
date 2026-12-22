@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-chatbot",
   "version": "0.1.0",
-  "description": "Twilio WhatsApp chatbot — course delivery MVP for Ekatra",
+  "description": "Twilio WhatsApp chatbot \u2014 course delivery MVP for Ekatra",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -35,7 +35,9 @@
     "import:sqlite:prod": "node dist/scripts/import-sqlite.js",
     "staging:smoke": "tsx scripts/staging-smoke.ts",
     "buttons:setup": "tsx src/scripts/buttons-setup.ts",
-    "buttons:setup:prod": "node dist/scripts/buttons-setup.js"
+    "buttons:setup:prod": "node dist/scripts/buttons-setup.js",
+    "telegram:webhook": "tsx src/scripts/telegram-webhook.ts",
+    "telegram:webhook:prod": "node dist/scripts/telegram-webhook.js"
   },
   "dependencies": {
     "dotenv": "^18.0.5",

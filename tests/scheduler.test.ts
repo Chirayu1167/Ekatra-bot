@@ -158,6 +158,16 @@ describe('scheduler tick (integration)', () => {
     expect(h.sender.sent.some((m) => m.body.includes('Lesson 2 of 3'))).toBe(true);
   });
 
+  it('a day-paced course holds the next lesson until its day, then sends it', async () => {
+    const { h, sched, course } = await scheduledHarness();
+    await h.courses.setSettings(h.orgId, course.id, { dayPacing: true });
+    await query(h.db, 'UPDATE lessons SET day = position WHERE course_id = $1', [course.id]);
+    // The learner started "now"; lesson 2 is Day 2, so a tick before that day sends nothing.
+    expect((await sched.tick(nowAt(2026, 6, 15, 9, 30, 'Asia/Kolkata'))).enqueued).toBe(0);
+    // Far enough in the future that Day 2 has opened.
+    expect((await sched.tick(nowAt(2027, 3, 15, 9, 30, 'Asia/Kolkata'))).enqueued).toBe(1);
+  });
+
   it('two schedulers racing never create duplicate jobs', async () => {
     const { h, sched } = await scheduledHarness();
     const now = nowAt(2026, 6, 15, 9, 30, 'Asia/Kolkata');

@@ -264,9 +264,11 @@ export class BroadcastService {
       this.db,
       courseId !== undefined
         ? `SELECT user_id, id AS enrollment_id FROM enrollments
-           WHERE org_id = $1 AND course_id = $2 AND status = ANY($3::text[]) ORDER BY id`
+           WHERE org_id = $1 AND course_id = $2 AND status = ANY($3::text[]) AND is_test = false
+           AND NOT EXISTS (SELECT 1 FROM learner_archives la WHERE la.org_id = enrollments.org_id AND la.user_id = enrollments.user_id) ORDER BY id`
         : `SELECT user_id, NULL::bigint AS enrollment_id FROM enrollments
-           WHERE org_id = $1 AND status = ANY($2::text[])
+           WHERE org_id = $1 AND status = ANY($2::text[]) AND is_test = false
+           AND NOT EXISTS (SELECT 1 FROM learner_archives la WHERE la.org_id = enrollments.org_id AND la.user_id = enrollments.user_id)
            GROUP BY user_id ORDER BY MIN(id)`,
       courseId !== undefined ? [orgId, courseId, wanted] : [orgId, wanted],
     );

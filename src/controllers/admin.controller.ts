@@ -103,6 +103,7 @@ const learnerQuerySchema = z.object({
   courseId: z.coerce.number().int().positive().optional(),
   status: z.enum(['pending', 'active', 'paused', 'completed']).optional(),
   optedOut: z.enum(['true', 'false']).optional(),
+  archived: z.enum(['true', 'false']).default('false'),
   search: z.string().trim().min(1).optional(),
   sort: z.enum(['name', 'lastActivity']).default('lastActivity'),
   page: z.coerce.number().int().min(1).default(1),
@@ -505,6 +506,8 @@ export function createAdminController({
         params.push(q.status);
         paramIdx++;
       }
+      const archivedSql = `EXISTS (SELECT 1 FROM learner_archives la WHERE la.org_id = e.org_id AND la.user_id = e.user_id)`;
+      conditions.push(q.archived === 'true' ? archivedSql : `NOT ${archivedSql}`);
       if (q.optedOut !== undefined) {
         const optedOut = q.optedOut === 'true';
         conditions.push(
@@ -541,6 +544,7 @@ export function createAdminController({
                e.started_at, e.updated_at, e.completed_at,
                c.title AS course_title,
                l.name AS learner_name,
+               e.is_test,
                CASE WHEN oo.user_id IS NOT NULL THEN true ELSE false END AS opted_out
         FROM enrollments e
         JOIN courses c ON c.id = e.course_id
@@ -562,6 +566,7 @@ export function createAdminController({
           progress: Number(r['last_delivered_position']),
           status: String(r['status']),
           optedOut: Boolean(r['opted_out']),
+          test: Boolean(r['is_test']),
         })),
         page: q.page,
         pageSize: q.pageSize,

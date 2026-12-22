@@ -17,9 +17,14 @@ const enrollment: EnrollmentSummary = {
   consentAdminId: null,
   courseTitle: 'Water Safety',
   lessonCount: 1,
+  moreModulesComing: false,
+  quizRetry: false,
+  dayPacing: false,
+  pacingTimezone: "Asia/Kolkata",
 };
 
 const lessons: Lesson[] = [{
+  day: null,
   id: 4,
   courseId: 3,
   position: 1,

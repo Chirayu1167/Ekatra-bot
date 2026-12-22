@@ -178,6 +178,8 @@ export const lessonItemSchema = z.discriminatedUnion('kind', [
 ]);
 export type LessonItem = z.infer<typeof lessonItemSchema>;
 
+const lessonDay = z.number().int().min(1).max(365).nullable();
+
 const lessonTitle = z
   .string({ error: 'title is required' })
   .trim()
@@ -189,12 +191,12 @@ const lessonItems = z
   .min(1, 'a lesson needs at least one item')
   .max(LIMITS.itemsPerLessonMax, `a lesson can have at most ${LIMITS.itemsPerLessonMax} items`);
 
-export const lessonCreateSchema = z.strictObject({ title: lessonTitle, items: lessonItems });
+export const lessonCreateSchema = z.strictObject({ title: lessonTitle, items: lessonItems, day: lessonDay.optional() });
 export type LessonCreateInput = z.infer<typeof lessonCreateSchema>;
 
 export const lessonUpdateSchema = z
-  .strictObject({ title: lessonTitle.optional(), items: lessonItems.optional() })
-  .refine((v) => v.title !== undefined || v.items !== undefined, 'provide title and/or items');
+  .strictObject({ title: lessonTitle.optional(), items: lessonItems.optional(), day: lessonDay.optional() })
+  .refine((v) => v.title !== undefined || v.items !== undefined || v.day !== undefined, 'provide title, items and/or day');
 export type LessonUpdateInput = z.infer<typeof lessonUpdateSchema>;
 
 const courseTitle = z
@@ -250,6 +252,12 @@ export interface Course {
   description: string;
   status: CourseStatus;
   lessonCount: number;
+  /** Ongoing program: learners who reach the last lesson wait for more instead of finishing. */
+  moreModulesComing: boolean;
+  /** A wrong first quiz answer gets one more try before the answer is shown. */
+  quizRetry: boolean;
+  /** Lessons open on "Day N" (see Lesson.day) instead of as soon as the learner asks. */
+  dayPacing: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -259,6 +267,8 @@ export interface Lesson {
   courseId: number;
   position: number;
   title: string;
+  /** "Day N" for day-paced courses; null means it opens with the lesson before it. */
+  day: number | null;
   items: LessonItem[];
 }
 
@@ -287,4 +297,10 @@ export interface Enrollment {
 export interface EnrollmentSummary extends Enrollment {
   courseTitle: string;
   lessonCount: number;
+  /** True when the course is an ongoing program (see Course.moreModulesComing). */
+  moreModulesComing: boolean;
+  quizRetry: boolean;
+  dayPacing: boolean;
+  /** Time zone used to decide when a "Day N" lesson opens for this learner. */
+  pacingTimezone: string;
 }

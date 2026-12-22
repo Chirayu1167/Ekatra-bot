@@ -6,6 +6,10 @@ import { PG_BASELINE_SQL } from './pgSchema';
 import { PHASE3_DELIVERY_SQL, PHASE3_ITEM_SENT_SQL } from './phase3Schema';
 import { MICROLEARN_PARITY_SQL } from './microlearnSchema';
 import { BROADCAST_V2_SQL } from './broadcastV2Schema';
+import { STUDIO_SQL } from './studioSchema';
+import { PACING_SQL } from './pacingSchema';
+import { PAYMENTS_SQL } from './channelsSchema';
+import { CHAT_SQL } from './chatSchema';
 
 export interface PgMigration {
   version: number;
@@ -166,6 +170,26 @@ export const PG_MIGRATIONS: readonly PgMigration[] = [
     version: 11,
     name: 'broadcast-cohort-audience-and-scheduling',
     sql: BROADCAST_V2_SQL,
+  },
+  {
+    version: 12,
+    name: 'archive-test-runs-ongoing-handoff-and-flows',
+    sql: STUDIO_SQL,
+  },
+  {
+    version: 13,
+    name: 'quiz-retry-and-day-pacing',
+    sql: PACING_SQL,
+  },
+  {
+    version: 14,
+    name: 'paid-courses-and-payments',
+    sql: PAYMENTS_SQL,
+  },
+  {
+    version: 15,
+    name: 'learner-chat-ids',
+    sql: CHAT_SQL,
   },
 ];
 

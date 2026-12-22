@@ -76,23 +76,23 @@ export class DashboardService {
               COUNT(*) FILTER (WHERE status = 'paused') AS paused,
               COUNT(*) FILTER (WHERE status = 'completed') AS completed,
               COUNT(DISTINCT user_id) AS learners
-       FROM enrollments WHERE org_id = $1`,
+       FROM enrollments WHERE org_id = $1 AND is_test = false`,
       [orgId],
     );
     const certs = await one(
       `SELECT COUNT(*) AS n FROM certificates cert
-       JOIN enrollments e ON e.id = cert.enrollment_id WHERE e.org_id = $1`,
+       JOIN enrollments e ON e.id = cert.enrollment_id WHERE e.org_id = $1 AND e.is_test = false`,
       [orgId],
     );
     const cohorts = await one('SELECT COUNT(*) AS n FROM cohorts WHERE org_id = $1', [orgId]);
     const optedOut = await one(
       `SELECT COUNT(DISTINCT e.user_id) AS n FROM enrollments e
-       JOIN opt_outs o ON o.user_id = e.user_id WHERE e.org_id = $1`,
+       JOIN opt_outs o ON o.user_id = e.user_id WHERE e.org_id = $1 AND e.is_test = false`,
       [orgId],
     );
     const quiz = await one(
       `SELECT COUNT(*) AS answers, COUNT(*) FILTER (WHERE q.correct) AS correct
-       FROM quiz_answers q JOIN enrollments e ON e.id = q.enrollment_id WHERE e.org_id = $1`,
+       FROM quiz_answers q JOIN enrollments e ON e.id = q.enrollment_id WHERE e.org_id = $1 AND e.is_test = false`,
       [orgId],
     );
     const since = new Date(now.getTime() - MESSAGE_WINDOW_DAYS * 86_400_000);
@@ -116,7 +116,7 @@ export class DashboardService {
               AVG(LEAST(e.last_delivered_position::float /
                     NULLIF((SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id), 0), 1))
                 FILTER (WHERE e.status <> 'pending') AS avg_progress
-       FROM courses c LEFT JOIN enrollments e ON e.course_id = c.id
+       FROM courses c LEFT JOIN enrollments e ON e.course_id = c.id AND e.is_test = false
        WHERE c.org_id = $1
        GROUP BY c.id ORDER BY enrolled DESC, c.id`,
       [orgId],
@@ -128,13 +128,13 @@ export class DashboardService {
     const started = await query<{ d: Date | string; n: string }>(
       this.db,
       `SELECT date_trunc('day', started_at AT TIME ZONE 'UTC') AS d, COUNT(*) AS n
-       FROM enrollments WHERE org_id = $1 AND status <> 'pending' AND started_at >= $2 GROUP BY 1`,
+       FROM enrollments WHERE org_id = $1 AND is_test = false AND status <> 'pending' AND started_at >= $2 GROUP BY 1`,
       [orgId, first],
     );
     const completed = await query<{ d: Date | string; n: string }>(
       this.db,
       `SELECT date_trunc('day', completed_at AT TIME ZONE 'UTC') AS d, COUNT(*) AS n
-       FROM enrollments WHERE org_id = $1 AND completed_at >= $2 GROUP BY 1`,
+       FROM enrollments WHERE org_id = $1 AND is_test = false AND completed_at >= $2 GROUP BY 1`,
       [orgId, first],
     );
     const key = (d: Date | string) => iso(d).slice(0, 10);

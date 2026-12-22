@@ -21,6 +21,14 @@ import { OptOutService } from '../src/services/optout.service';
 import { InboundEventService } from '../src/services/inboundEvents.service';
 import { JobService } from '../src/services/jobs.service';
 import { OutboundService } from '../src/services/outbound.service';
+import { Chatbot } from '../src/bot/chatbot';
+import { CourseBot } from '../src/bot/courseBot';
+import { ChatService } from '../src/services/chat.service';
+import { PaymentService } from '../src/services/payment.service';
+import { TemplateService } from '../src/services/templates.service';
+import { FlowService } from '../src/services/flow.service';
+import { HandoffService } from '../src/services/handoff.service';
+import { ProgramService } from '../src/services/program.service';
 import { PeopleService } from '../src/services/people.service';
 import { DashboardService } from '../src/services/dashboard.service';
 import { SchedulerService } from '../src/services/scheduler.service';
@@ -55,6 +63,12 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'POST', path: '/register', protection: 'public:rate-limited' },
   { method: 'GET', path: '/certificates/:file', protection: 'public:capability-url' },
   { method: 'GET', path: '/verify/:code', protection: 'public:capability-url' },
+  { method: 'POST', path: '/webhooks/telegram', protection: 'telegram-secret' },
+  { method: 'POST', path: '/webhooks/stripe', protection: 'stripe-signature' },
+  { method: 'GET', path: '/pay/success', protection: 'public:page' },
+  { method: 'GET', path: '/pay/cancelled', protection: 'public:page' },
+  { method: 'GET', path: '/learn/:token', protection: 'public:capability-url' },
+  { method: 'POST', path: '/learn/:token', protection: 'public:capability-url' },
   { method: 'POST', path: '/webhooks/whatsapp', protection: 'twilio-signature' },
   { method: 'POST', path: '/webhooks/whatsapp/status', protection: 'twilio-signature' },
   { method: 'GET', path: '/admin/courses', protection: 'admin:role' },
@@ -127,6 +141,34 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'GET', path: '/admin/broadcasts', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/broadcasts/send', protection: 'admin:manage-users' },
   { method: 'POST', path: '/admin/broadcasts/:id/cancel', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/ongoing', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/notify-new-lessons', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/test-run', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/:id/archive', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/learners/:id/unarchive', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'PUT', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'DELETE', path: '/admin/flows/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows/:id/publish', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/flows/:id/unpublish', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id/responses', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/flows/:id/responses.csv', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/inbox', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/inbox/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/inbox/:id/reply', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/inbox/:id/resolve', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/settings', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/courses/:id/price', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/payments', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/message-templates', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/message-templates', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/message-templates/:sid/submit', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/chats', protection: 'admin:manage-users' },
+  { method: 'GET', path: '/admin/chats/:id', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/chats/:id/reply', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/chats/:id/resolve', protection: 'admin:manage-users' },
   // /media is middleware-served static (no route layer): covered by HTTP assertions below.
 ];
 
@@ -169,7 +211,22 @@ describe('route inventory', () => {
       optOuts,
       orgs,
       certificates,
+      telegram: { secret: 'telegram-secret-0123456789' },
+      stripe: {
+        payments: new PaymentService(db, undefined, async () => { throw new Error('offline'); }),
+        webhookSecret: 'whsec_test_secret_value',
+        onGranted: async () => undefined,
+      },
+      portal: {
+        bot: new CourseBot({ courses, enrollments, optOuts, orgs, fallback: new Chatbot() }),
+        courses,
+        enrollments,
+        secret: 'portal-secret-0123456789',
+      },
       admin: {
+        payments: new PaymentService(db, undefined, async () => { throw new Error('offline'); }),
+        templates: new TemplateService(undefined, async () => { throw new Error('offline'); }),
+        chats: new ChatService(db, new InboundEventService(db), new OutboundService(db), new JobService(db)),
         db,
         courses,
         orgs,
@@ -189,6 +246,9 @@ describe('route inventory', () => {
         ),
         people: new PeopleService(db),
         dashboard: new DashboardService(db),
+        flows: new FlowService(db),
+        handoffs: new HandoffService(db, new InboundEventService(db), new OutboundService(db), new JobService(db)),
+        programs: new ProgramService(db, new InboundEventService(db), new OutboundService(db), new JobService(db)),
         schedules: new SchedulerService(db),
         deadLetters: new DeadLetterService(
           db,

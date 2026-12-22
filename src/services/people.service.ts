@@ -440,7 +440,12 @@ export class PeopleService {
     };
     for (const { user_id: userId } of members.rows) {
       await transactional(this.db, async (tx) => {
-        const optedOut = await query(tx, 'SELECT 1 FROM opt_outs WHERE user_id = $1', [userId]);
+        const optedOut = await query(
+          tx,
+          `SELECT 1 FROM opt_outs WHERE user_id = $1
+           UNION ALL SELECT 1 FROM learner_archives WHERE org_id = $2 AND user_id = $1`,
+          [userId, orgId],
+        );
         if ((optedOut.rowCount ?? 0) > 0) {
           result.skippedOptedOut++;
           return;

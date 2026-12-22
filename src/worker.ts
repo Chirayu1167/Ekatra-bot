@@ -27,6 +27,11 @@ import { JobService } from './services/jobs.service';
 import { OutboundService } from './services/outbound.service';
 import { SchedulerService } from './services/scheduler.service';
 import { OptOutService } from './services/optout.service';
+import { FlowService } from './services/flow.service';
+import { PaymentService } from './services/payment.service';
+import { createPortalToken } from './services/portal';
+import { RoutingSender, TelegramSender } from './services/telegram.service';
+import { HandoffService } from './services/handoff.service';
 import { BroadcastService } from './services/broadcast.service';
 import { createTwilioClient, TwilioWhatsAppService } from './services/whatsapp.service';
 import { LocalFakeWhatsAppSender } from './services/localFakeSender';
@@ -116,6 +121,21 @@ function buildProcessor(): ProcessorDeps {
     logger,
   });
   const chatbot = new CourseBot({
+    flows: new FlowService(db),
+    handoffs: new HandoffService(db, inbound, outbound, jobs),
+    payments: new PaymentService(
+      db,
+      env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.PUBLIC_BASE_URL
+        ? { secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, publicBaseUrl: env.PUBLIC_BASE_URL }
+        : undefined,
+      (url, init) => fetch(url, init),
+    ),
+    ...((env.PORTAL_SECRET ?? env.CERTIFICATE_SECRET) && env.PUBLIC_BASE_URL
+      ? {
+          portalUrl: (userId: string, orgId: number) =>
+            `${env.PUBLIC_BASE_URL}/learn/${createPortalToken((env.PORTAL_SECRET ?? env.CERTIFICATE_SECRET) as string, { userId, orgId })}`,
+        }
+      : {}),
     courses,
     enrollments,
     optOuts,
@@ -139,7 +159,7 @@ function buildProcessor(): ProcessorDeps {
   });
   // The processor wraps this with the OptOutGuardSender: the central guard
   // covers every send path, exactly as the API process used to.
-  const rawSender =
+  const whatsappSender =
     process.env['EKATRA_FAKE_SENDER'] === 'true'
       ? env.NODE_ENV === 'production'
         ? (() => { throw new Error('EKATRA_FAKE_SENDER is development-only'); })()
@@ -155,6 +175,11 @@ function buildProcessor(): ProcessorDeps {
             ? `${env.PUBLIC_BASE_URL}/webhooks/whatsapp/status`
             : undefined,
         );
+  // `telegram:` learners are sent through Telegram when it is configured; everyone else through Twilio.
+  const rawSender = new RoutingSender(
+    whatsappSender,
+    env.TELEGRAM_BOT_TOKEN ? new TelegramSender(env.TELEGRAM_BOT_TOKEN, (url, init) => fetch(url, init), logger) : undefined,
+  );
   return {
     db,
     chatbot,
