@@ -98,3 +98,15 @@ API keys, or Twilio tokens in logs (see `maskPhone` in `src/logger.ts`).
 | `GET /admin/cohorts/:id/export.csv` | Masked-phone export. |
 | `GET /admin/summary` (any admin role) | Live staff overview and analytics; rates are `null` when there is no data. |
 | `GET /admin/broadcasts`, `POST /admin/broadcasts/send`, `POST /admin/broadcasts/:id/cancel` | History; one-step send (now, or `sendAt` for later); cancel a scheduled broadcast. Audiences: course, cohort, all learners, numbers. `{name}` / `{first_name}` are filled per learner. |
+| `POST /admin/courses/:id/settings` | `{ quizRetry?, dayPacing? }`: quiz retry (one more try before the answer is shown) and day-based pacing ("Day N" lessons). A lesson's day is set with the lesson PATCH (`day`). |
+| `POST /admin/courses/:id/ongoing`, `…/notify-new-lessons`, `…/test-run` | Ongoing-program flag, tell waiting learners about new lessons, staff test run on a phone. |
+| `POST /admin/learners/:id/archive`, `…/unarchive` | Hide/restore a learner (`:id` is an enrollment id, like the other learner routes). `GET /admin/learners?archived=true` lists them. |
+| `GET/POST /admin/flows`, `GET/PUT/DELETE /admin/flows/:id`, `POST …/publish`, `POST …/unpublish`, `GET …/responses`, `GET …/responses.csv` | Keyword flows. Validation errors are plain English (400); duplicate name/keyword is 409. |
+| `GET /admin/inbox`, `GET /admin/inbox/:id`, `POST …/reply`, `POST …/resolve` | "Talk to a person" requests. Reply needs the 24-hour window (409 otherwise). |
+| `POST /webhooks/telegram` | `X-Telegram-Bot-Api-Secret-Token` (constant-time). Private text only; stores the event once and enqueues a job. Only mounted when `TELEGRAM_WEBHOOK_SECRET` is set. |
+| `POST /webhooks/stripe` | Stripe signature (HMAC-SHA256 over the raw body, 5-minute tolerance). Only mounted when Stripe is configured. |
+| `GET /pay/success`, `GET /pay/cancelled` | Static pages Stripe redirects to. |
+| `GET/POST /learn/:token` | Web learning page; the signed token is the capability. Only known bot commands are accepted. |
+| `POST /admin/courses/:id/price`, `GET /admin/payments` | Course price; payment list (phones masked). |
+| `GET/POST /admin/message-templates`, `POST /admin/message-templates/:sid/submit` | Twilio Content templates and WhatsApp approval requests. |
+| `GET /admin/chats`, `GET /admin/chats/:id`, `POST …/reply`, `POST …/resolve` | Chat History: every learner with messages (`?search=&filter=attention&platform=`), full conversation, staff reply (WhatsApp 24-hour window), resolve the learner's "talk to a person" request. Phones masked; chats addressed by learner id. |

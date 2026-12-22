@@ -132,3 +132,49 @@ Not ported (needs architecture changes or a different platform): Telegram and we
 ## New sample course
 
 `current-affairs-starter` (9 lessons, quizzes with explanations: Parliament, Budget, RBI/repo rate, GDP/inflation, Constitution, ECI, UN/G20/BRICS, weekly revision habit). Created by `npm run seed` together with the existing `python-basics` sample. It is evergreen on purpose: add weekly news lessons yourself.
+
+## Studio features (migration v12): the rest of the MicroLearn set
+
+- **Talk to a person + staff inbox**: learners send HUMAN (or reach a "talk to a person" flow step). The bot goes quiet for them until staff resolve the request or the learner sends BOT. Inbox page: conversation history (what they wrote and what we sent), reply box, resolve. Replies are free text, so they only work inside WhatsApp's 24-hour window (the UI says so). `/admin/inbox…`
+- **Flows**: keyword-triggered conversations (say something, ask a question with number/email/phone validation, offer 2 to 5 choices, hand over to a person). Answers are saved per learner, viewable in the console and exportable as CSV (phones masked). EXIT leaves a flow, STOP still works, and words the bot already uses (NEXT, HELP, HUMAN, …) cannot be keywords. A keyword belongs to one flow per organisation. `/admin/flows…`
+- **Ongoing programs**: mark a course "ongoing"; learners who reach the last lesson wait (no completion, no certificate) instead of finishing. "Notify new lessons" tells those who were waiting once you add lessons; "Finish program" lets the next NEXT complete them. The scheduler resumes them automatically.
+- **Test runs**: staff start a course on their own phone, drafts included. Excluded from analytics, flagged "test" in the learner list.
+- **Learner archive**: hide a learner from lists, broadcasts and cohort enrolment without deleting anything.
+- Console: new Inbox and Flows pages, program tools on the Course page, archive filter and button on Learners.
+
+Deploy note: the bot runs inside the **worker**, so redeploy the worker as well as the API for flows, HUMAN and ongoing programs to take effect.
+
+Tests: `tests/studio.test.ts` (flow engine, flows and handoff through the bot, ongoing programs end to end, test runs, archive incl. broadcast exclusion, admin API).
+
+Still not ported: Telegram and web learner channels (they need a learner login system), Meta template management, Stripe, Supabase specifics, and day-based module pacing (Ekatra's daily/custom schedules cover timing).
+
+## Quiz retry and day-based pacing (migration v13)
+
+- **Quiz retry** (per course, off by default): a wrong first answer gets "one more try" and NEXT stays locked; a second miss reveals the answer, a right second answer counts as correct. Attempts are stored (`quiz_answers.attempts`, `resolved`); existing answers stay resolved. With retry off nothing changes.
+- **Day pacing** (per course, off by default): each lesson can have a "Day N". Day 1 opens when the learner starts, Day 2 at local midnight the next calendar day, and so on, in the learner's time zone. A lesson without a day opens with the one before it. Applies to NEXT ("Day 2 opens on Wednesday, 23 December") and to the scheduler (it does not send a lesson before its day). Courses without day pacing ignore lesson days.
+- Course CSV import: the `day` column now sets the lesson's Day instead of prefixing the title, and a sheet with more than one distinct day switches day pacing on.
+- Console: "Quiz retry" and "Day pacing" toggles under Program tools, a Day field on each lesson. `POST /admin/courses/:id/settings`.
+
+Tests: `tests/pacing.test.ts`, plus a scheduler test for day-paced courses.
+
+## Channels and payments (migration v14): Telegram, web learning page, Stripe, WhatsApp templates
+
+Everything is optional and off until its environment variables are set. Setup: `docs/channels.md`.
+
+- **Telegram**: `POST /webhooks/telegram` (secret-header verified, durable, idempotent on the update id). Telegram learners are `telegram:<chat id>` and run through the same bot, flows, inbox, scheduler and broadcasts; the worker sends them through the Telegram Bot API (`RoutingSender`), button templates fall back to typed commands. `npm run telegram:webhook` registers the webhook.
+- **Web learning page** (`/learn/:token`, learner sends LINK): progress, lessons so far, next lesson, quiz buttons, pause/resume, certificate, course list. A skin over the same bot, so all rules are shared. Signed 30-day links, strict CSP, no-store.
+- **Paid courses (Stripe Checkout)**: course price + currency, Checkout link sent in chat, access only after Stripe's signed webhook (replay-safe, signature + timestamp checked, no SDK), Payments page, `/pay/success` and `/pay/cancelled` pages.
+- **WhatsApp templates** (Twilio Content API): list with approval status, create, submit for approval. Console page "Templates".
+- Console: Payments and Templates pages, Price field under Program tools.
+
+Tests: `tests/channels.test.ts` (parsing, sender, routing, webhook, a Telegram message through the real worker, token signing/expiry/forgery, Stripe signature and the full paid flow incl. replay, template validation and the Twilio calls, portal actions, broadcast to a Telegram learner). External HTTP (Telegram, Stripe, Twilio) is mocked; nothing here has talked to the real services.
+
+Not verified here: real Telegram, Stripe and Twilio accounts (no credentials available), so the first live run of each should be done with a test bot, Stripe test mode and a Twilio test template.
+
+## Same UX as MicroLearn + Chat History (migration v15)
+
+- **Console look and feel matches MicroLearn**: identical colour tokens (primary blue, backgrounds, borders, dark mode) and system font; the sidebar is MicroLearn's (collapsible, icon + label, primary tint when active, same icons) with the same order (Overview, Users, Learners, Cohorts, Courses, Analytics, … Chat History, Flows, Templates, Settings) and Ekatra-only pages in the gaps; every page uses the same shell (sidebar + centred container + title/description block, no top bar). The old second shell on the Broadcasts page is gone. Instructors only see pages they can use.
+- **Chat History** replaces Inbox: every learner of the organisation with their latest message, search, "Needs attention" filter (people who asked for a person), WhatsApp / Telegram filter, and the selected conversation loads in a **panel on the right** (a Back button on small screens), with a reply box (WhatsApp 24-hour rule explained inline) and "Mark resolved". `GET /admin/chats`, `GET /admin/chats/:id`, `POST …/reply`, `POST …/resolve`; chats are addressed by learner id and phones stay masked. A learner appears once they have an enrolment, a cohort or a "talk to a person" request in the organisation.
+- MicroLearn side: its Chat History popup is replaced by the same right-hand panel (`src/pages/ChatHistory.tsx`).
+
+Tests: `tests/chats.test.ts`.
