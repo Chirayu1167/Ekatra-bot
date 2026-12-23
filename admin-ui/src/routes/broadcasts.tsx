@@ -12,6 +12,8 @@ import {
   type BroadcastPreview,
   type BroadcastRejectionReason,
   type BroadcastSendResult,
+  type BroadcastMedia,
+  type BroadcastMediaPosition,
 } from "@/api/admin";
 import { useAuth } from "@/api/auth-context";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,8 @@ const REJECTION_LABELS: Record<BroadcastRejectionReason, string> = {
   opted_out: "Learner opted out (STOP)",
   outside_window_template_required:
     "Hasn't messaged in 24 hours and no approved broadcast template is set (TWILIO_CONTENT_SID_BROADCAST)",
+  outside_window_media_requires_window:
+    "Attachment needs a recent WhatsApp reply (within 24 hours)",
   course_unavailable: "Course is unavailable",
 };
 
@@ -59,6 +63,46 @@ function firstColumnPhones(fileRows: string[]): string[] {
     rows.shift();
   }
   return rows;
+}
+
+function parsePhoneCsv(text: string): string[] {
+  const normalized = text.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < normalized.length; index += 1) {
+    const character = normalized[index]!;
+    if (quoted) {
+      if (character === '"' && normalized[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"') {
+      quoted = true;
+    } else if (character === ',') {
+      row.push(field);
+      field = '';
+    } else if (character === '\n' || character === '\r') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      if (character === '\r' && normalized[index + 1] === '\n') index += 1;
+    } else {
+      field += character;
+    }
+  }
+  if (quoted) throw new Error('The CSV contains an unclosed quoted value.');
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return firstColumnPhones(rows.map((values) => values[0] ?? ''));
 }
 
 async function readPhoneWorkbook(file: File): Promise<string[]> {
@@ -109,6 +153,9 @@ function BroadcastsScreen() {
   const [preview, setPreview] = React.useState<BroadcastPreview | null>(null);
   const [confirming, setConfirming] = React.useState(false);
   const [queued, setQueued] = React.useState(false);
+  const [media, setMedia] = React.useState<BroadcastMedia[]>([]);
+  const [mediaPosition, setMediaPosition] = React.useState<BroadcastMediaPosition>("after");
+  const [uploadingMedia, setUploadingMedia] = React.useState(false);
 
   const courses = useQuery({
     queryKey: ["broadcast-courses"],
@@ -134,7 +181,14 @@ function BroadcastsScreen() {
     enabled: canManage && usesRoster && (audience === "all_learners" || rosterCourseId !== undefined),
   });
   const phoneNumbers = React.useMemo(
-    () => [...manualNumbers.split(/\r?\n/).map((value) => value.trim()).filter(Boolean), ...fileNumbers],
+    () => [
+      ...manualNumbers
+        .split(/\r?\n/)
+        .flatMap((line) => line.split(/[,;]/))
+        .map((value) => value.trim())
+        .filter(Boolean),
+      ...fileNumbers,
+    ],
     [manualNumbers, fileNumbers],
   );
   const rosterSize = counts.data
@@ -156,6 +210,8 @@ function BroadcastsScreen() {
         statuses: usesRoster ? statuses : undefined,
         message: message.trim(),
         phoneNumbers,
+        media,
+        mediaPosition,
       }),
     onSuccess: (result) => {
       setPreview(result);
@@ -179,6 +235,8 @@ function BroadcastsScreen() {
         statuses: usesRoster ? statuses : undefined,
         message: message.trim(),
         phoneNumbers,
+        media,
+        mediaPosition,
         ...(sendWhen === "later" && sendAtLocal ? { sendAt: new Date(sendAtLocal).toISOString() } : {}),
       }),
     onSuccess: async (result) => {
@@ -218,12 +276,49 @@ function BroadcastsScreen() {
     setFileNumbers([]);
     setFileLabel("");
     try {
-      const phones = await readPhoneWorkbook(file);
+      let phones: string[];
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        phones = parsePhoneCsv(await file.text());
+      } else if (file.name.toLowerCase().endsWith(".xlsx")) {
+        phones = await readPhoneWorkbook(file);
+      } else {
+        throw new Error("Choose a CSV or Excel (.xlsx) file.");
+      }
       setFileNumbers(phones);
       setFileLabel(`${file.name} (${phones.length} numbers)`);
       resetPreview();
     } catch (error) {
       setInputError(error instanceof Error ? error.message : "The workbook could not be read.");
+    }
+  };
+
+  const handleMediaUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (files.length === 0) return;
+    setInputError("");
+    if (media.length + files.length > 5) {
+      setInputError("Add no more than 5 photos or videos.");
+      return;
+    }
+    setUploadingMedia(true);
+    try {
+      const uploaded: BroadcastMedia[] = [];
+      for (const file of files) {
+        if (file.size > 16 * 1024 * 1024) throw new Error(`${file.name} is larger than 16 MB.`);
+        const kind: "image" | "video" | null =
+          file.type.startsWith("image/") ? "image"
+            : file.type === "video/mp4" || file.name.toLowerCase().endsWith(".mp4") ? "video"
+              : null;
+        if (!kind) throw new Error(`${file.name} must be a JPEG, PNG, or MP4 file.`);
+        uploaded.push(await adminApi.broadcastMedia.upload(file, kind));
+      }
+      setMedia((current) => [...current, ...uploaded]);
+      resetPreview();
+    } catch (error) {
+      setInputError(error instanceof Error ? error.message : "The attachment could not be uploaded.");
+    } finally {
+      setUploadingMedia(false);
     }
   };
 
@@ -264,7 +359,7 @@ function BroadcastsScreen() {
     <ConsoleShell title="Broadcast & Invitations">
       <p className="max-w-3xl text-sm text-muted-foreground">
         Send a WhatsApp notice or invitation to a course's registered learners, to everyone registered, or to any
-        numbers you type or import from Excel.
+        numbers you type or import from CSV or Excel.
       </p>
 
       {courses.isError && <ErrorState message={errorMessage(courses.error)} />}
@@ -407,6 +502,75 @@ function BroadcastsScreen() {
               <span>is replaced by each learner's name ("there" if unknown).</span>
             </div>
 
+            <div className="space-y-3 rounded-md border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-medium">Photos or videos</h2>
+                  <p className="text-xs text-muted-foreground">JPEG, PNG or MP4, up to 16 MB each (5 files maximum).</p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium">
+                  <input
+                    accept="image/jpeg,image/png,video/mp4"
+                    className="sr-only"
+                    disabled={uploadingMedia || media.length >= 5}
+                    multiple
+                    onChange={(event) => void handleMediaUpload(event)}
+                    type="file"
+                  />
+                  {uploadingMedia ? "Uploading…" : "Add photos / videos"}
+                </label>
+              </div>
+              {media.length > 0 && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {media.map((item, index) => (
+                      <div className="flex items-center gap-3 rounded-md border p-2" key={item.url}>
+                        {item.kind === "image" ? (
+                          <img alt="" className="h-16 w-16 rounded object-cover" src={item.url} />
+                        ) : (
+                          <video className="h-16 w-16 rounded object-cover" muted src={item.url} />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium">{item.kind === "image" ? "Photo" : "Video"} {index + 1}</p>
+                          <p className="truncate text-xs text-muted-foreground">{item.url}</p>
+                        </div>
+                        <Button
+                          onClick={() => {
+                            setMedia((current) => current.filter((_, itemIndex) => itemIndex !== index));
+                            resetPreview();
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="outline"
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <fieldset className="flex flex-wrap gap-4 text-sm">
+                    <legend className="mb-2 w-full text-sm font-medium">Attachment position</legend>
+                    <label className="flex items-center gap-2">
+                      <input
+                        checked={mediaPosition === "before"}
+                        onChange={() => { setMediaPosition("before"); resetPreview(); }}
+                        type="radio"
+                      />
+                      Photos/videos before message
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        checked={mediaPosition === "after"}
+                        onChange={() => { setMediaPosition("after"); resetPreview(); }}
+                        type="radio"
+                      />
+                      Photos/videos after message
+                    </label>
+                  </fieldset>
+                </>
+              )}
+            </div>
+
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">When</legend>
               <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -433,23 +597,23 @@ function BroadcastsScreen() {
                 placeholder={"+919876543210\n+14155550123"}
                 value={manualNumbers}
               />
-              <p className="text-xs text-muted-foreground">Use one international number (+country code) per line.</p>
+              <p className="text-xs text-muted-foreground">Use one international number (+country code) per line, or separate numbers with commas.</p>
             </div>
 
             <div className="space-y-2">
               <label className="block text-sm font-medium" htmlFor="broadcast-workbook">
-                Import an Excel file
+                Import phone numbers
               </label>
               <input
-                accept=".xlsx"
-                aria-label="Import an Excel file"
+                accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                aria-label="Import phone numbers"
                 className="block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-muted file:px-3 file:py-2"
                 id="broadcast-workbook"
                 onChange={(event) => void handleWorkbook(event)}
                 type="file"
               />
               <p className="text-xs text-muted-foreground">
-                The first sheet's first column must contain numbers; an optional header may be “Phone”.
+                CSV or Excel: the first column must contain numbers; an optional header may be “Phone”.
                 {fileLabel && ` Imported: ${fileLabel}.`}
               </p>
             </div>
@@ -461,7 +625,7 @@ function BroadcastsScreen() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={
-                    !message.trim() || !audienceReady || tooMany ||
+                    (!message.trim() && media.length === 0) || !audienceReady || tooMany ||
                     previewMutation.isPending || queueMutation.isPending
                   }
                   onClick={requestPreview}
@@ -471,7 +635,7 @@ function BroadcastsScreen() {
                 </Button>
                 <Button
                   disabled={
-                    !message.trim() || !audienceReady || tooMany || sendMutation.isPending ||
+                    (!message.trim() && media.length === 0) || !audienceReady || tooMany || sendMutation.isPending ||
                     (sendWhen === "later" && !sendAtLocal)
                   }
                   onClick={() => setSendConfirm(true)}
@@ -493,6 +657,9 @@ function BroadcastsScreen() {
               <p className="text-sm text-muted-foreground">
                 Free-form text is only delivered within 24 hours of the person's last WhatsApp message to you.
                 Otherwise an approved broadcast template is used; without one those numbers are not sent.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Photos and videos are sent only to people who replied within the last 24 hours.
               </p>
               <p className="text-sm text-muted-foreground">
                 Review the counts before queueing. Opt-outs and the 24-hour window are checked again right before each send.
@@ -559,7 +726,7 @@ function BroadcastsScreen() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation">
           <section aria-labelledby="broadcast-send-title" aria-modal="true" className="w-full max-w-md space-y-4 rounded-lg bg-background p-6 shadow-xl" role="dialog">
             <h2 className="text-lg font-semibold" id="broadcast-send-title">{sendWhen === "later" ? "Schedule this broadcast?" : "Send this broadcast now?"}</h2>
-            <p className="rounded-md bg-muted p-3 text-sm">{message.trim()}</p>
+            <p className="whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">{message.trim().replace(/\\([*_~`])/g, "$1")}</p>
             <p className="text-sm text-muted-foreground">
               {sendWhen === "later"
                 ? `It will be sent on ${sendAtLocal ? new Date(sendAtLocal).toLocaleString() : "the chosen time"}. You can cancel it until then.`

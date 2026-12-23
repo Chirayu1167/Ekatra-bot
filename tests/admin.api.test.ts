@@ -53,6 +53,37 @@ describe('admin authentication', () => {
 });
 
 describe('course management', () => {
+  it('uploads JPEG or PNG photos and MP4 videos for broadcasts', async () => {
+    const mediaDir = await mkdtemp(path.join(os.tmpdir(), 'ekatra-broadcast-media-'));
+    try {
+      const h = await buildHarness({ pg: pgx.pool, mediaDir });
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      const uploaded = await request(h.app)
+        .post('/admin/broadcast-media')
+        .set(auth)
+        .set('X-Broadcast-Media-Kind', 'image')
+        .type('application/octet-stream')
+        .send(png);
+      expect(uploaded.status).toBe(201);
+      expect(uploaded.body).toMatchObject({ kind: 'image' });
+      expect(uploaded.body.url).toMatch(/^https:\/\/example\.test\/media\/broadcast-image-.+\.png$/);
+
+      const mp4 = Buffer.alloc(12);
+      mp4.write('ftyp', 4);
+      const video = await request(h.app)
+        .post('/admin/broadcast-media')
+        .set(auth)
+        .set('X-Broadcast-Media-Kind', 'video')
+        .type('application/octet-stream')
+        .send(mp4);
+      expect(video.status).toBe(201);
+      expect(video.body).toMatchObject({ kind: 'video' });
+      expect(video.body.url).toMatch(/^https:\/\/example\.test\/media\/broadcast-video-.+\.mp4$/);
+    } finally {
+      await rm(mediaDir, { recursive: true, force: true });
+    }
+  });
+
   it('uploads valid MP3 audio to public media storage', async () => {
     const mediaDir = await mkdtemp(path.join(os.tmpdir(), 'ekatra-course-audio-'));
     try {

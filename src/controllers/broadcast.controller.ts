@@ -12,8 +12,18 @@ const previewBody = z.object({
   courseId: z.number().int().positive().optional(),
   cohortId: z.number().int().positive().optional(),
   statuses: z.array(z.enum(BROADCAST_ENROLLMENT_STATUSES)).max(BROADCAST_ENROLLMENT_STATUSES.length).optional(),
-  message: z.string().trim().min(1).max(1024),
+  message: z.string().trim().max(1024).default(''),
   phoneNumbers: z.array(z.string().max(64)).max(MAX_BROADCAST_RECIPIENTS).default([]),
+  media: z
+    .array(
+      z.object({
+        kind: z.enum(['image', 'video']),
+        url: z.string().url().regex(/^https:\/\/.+/).max(2048),
+      }),
+    )
+    .max(5)
+    .default([]),
+  mediaPosition: z.enum(['before', 'after']).optional(),
 });
 
 const sendBody = previewBody.extend({

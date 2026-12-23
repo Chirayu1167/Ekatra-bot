@@ -82,6 +82,7 @@ const EXPECTED_ROUTES: { method: string; path: string; protection: string }[] = 
   { method: 'PUT', path: '/admin/courses/:id/lessons/:lessonId', protection: 'admin:role' },
   { method: 'DELETE', path: '/admin/courses/:id/lessons/:lessonId', protection: 'admin:role' },
   { method: 'POST', path: '/admin/course-audio', protection: 'admin:manage-users' },
+  { method: 'POST', path: '/admin/broadcast-media', protection: 'admin:manage-users' },
   { method: 'GET', path: '/admin/courses/:id/schedule', protection: 'admin:role' },
   { method: 'PUT', path: '/admin/courses/:id/schedule', protection: 'admin:role' },
   { method: 'DELETE', path: '/admin/courses/:id/schedule', protection: 'admin:role' },

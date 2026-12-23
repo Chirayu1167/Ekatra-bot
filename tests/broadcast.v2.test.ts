@@ -60,9 +60,45 @@ describe('personalize', () => {
     expect(personalize('Hi {name}!', '')).toBe('Hi there!');
     expect(personalize('{other}', 'A')).toBe('{other}');
   });
+
+  it('preserves paragraphs and removes escaped WhatsApp punctuation', () => {
+    expect(personalize('Hi\n\n\\~{first_name}\n\nThanks', 'Asha Rao')).toBe('Hi\n\n~Asha\n\nThanks');
+  });
 });
 
 describe('one-step, cohort and scheduled broadcasts', () => {
+  it('sends polished text and photos/videos in the selected order', async () => {
+    const { app, db, cohortId } = await setup();
+    const res = await request(app).post('/admin/broadcasts/send').set(auth)
+      .send({
+        audience: 'cohort',
+        cohortId,
+        message: 'Hi\n\n\\~{first_name}',
+        mediaPosition: 'after',
+        media: [
+          { kind: 'image', url: 'https://example.test/photo.png' },
+          { kind: 'video', url: 'https://example.test/video.mp4' },
+        ],
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.acceptedCount).toBe(2);
+    const rows = await query<{ messages: Array<{ text: string; mediaUrl?: string }> }>(
+      db,
+      `SELECT om.messages FROM outbound_messages om
+       JOIN broadcast_recipients br ON br.outbound_message_id = om.id
+       WHERE br.broadcast_id = $1`,
+      [res.body.id],
+    );
+    expect(rows.rows).toHaveLength(2);
+    for (const row of rows.rows) {
+      expect(row.messages[0]).toMatchObject({ text: expect.stringContaining('~') });
+      expect(row.messages.slice(1).map((message) => message.mediaUrl)).toEqual([
+        'https://example.test/photo.png',
+        'https://example.test/video.mp4',
+      ]);
+    }
+  });
+
   it('sends to a cohort in one call and personalises per learner', async () => {
     const { app, db, cohortId } = await setup();
     const res = await request(app).post('/admin/broadcasts/send').set(auth)

@@ -166,10 +166,13 @@ export type BroadcastRejectionReason =
   | 'consent_missing'
   | 'opted_out'
   | 'outside_window_template_required'
+  | 'outside_window_media_requires_window'
   | 'course_unavailable';
 
 export type BroadcastAudience = 'course' | 'numbers' | 'all_learners' | 'cohort';
 export type BroadcastEnrollmentStatus = 'pending' | 'active' | 'paused' | 'completed';
+export type BroadcastMedia = { kind: 'image' | 'video'; url: string };
+export type BroadcastMediaPosition = 'before' | 'after';
 
 export interface BroadcastAudienceCounts {
   total: number;
@@ -186,6 +189,8 @@ export interface BroadcastPreviewRequest {
   statuses?: BroadcastEnrollmentStatus[];
   message: string;
   phoneNumbers: string[];
+  media?: BroadcastMedia[];
+  mediaPosition?: BroadcastMediaPosition;
 }
 
 export interface BroadcastSendResult {
@@ -751,6 +756,17 @@ export const adminApi = {
       request<{ discarded: true }>(`/admin/failures/${id}/discard`, {
         method: 'POST',
         body: JSON.stringify({ reason }),
+      }),
+  },
+  broadcastMedia: {
+    upload: (file: File, kind: 'image' | 'video') =>
+      request<{ kind: 'image' | 'video'; url: string }>('/admin/broadcast-media', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Broadcast-Media-Kind': kind,
+        },
+        body: file,
       }),
   },
   broadcasts: {

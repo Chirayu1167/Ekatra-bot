@@ -84,3 +84,70 @@ export function createCourseAudioUploadController({
     res.status(201).json({ url: `${baseUrl.origin}/media/${fileName}` });
   };
 }
+
+const MAX_BROADCAST_MEDIA_BYTES = 16 * 1024 * 1024;
+
+function validBroadcastImage(bytes: Buffer): boolean {
+  return (
+    (bytes.length >= 8 &&
+      bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+    (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+  );
+}
+
+function validBroadcastVideo(bytes: Buffer): boolean {
+  return bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp';
+}
+
+export function createBroadcastMediaUploadController({
+  mediaDir,
+  publicBaseUrl,
+}: {
+  mediaDir?: string;
+  publicBaseUrl?: string;
+}): RequestHandler {
+  return async (req, res) => {
+    if (!mediaDir || !publicBaseUrl) {
+      throw new AppError(
+        503,
+        'broadcast_media_upload_unavailable',
+        'Photo and video uploads require MEDIA_DIR and PUBLIC_BASE_URL.',
+      );
+    }
+    if (req.is('application/octet-stream') !== 'application/octet-stream' || !Buffer.isBuffer(req.body)) {
+      throw new BadRequestError('Upload a photo or video file.');
+    }
+    if (req.body.length === 0 || req.body.length > MAX_BROADCAST_MEDIA_BYTES) {
+      throw new BadRequestError('The attachment must be no larger than 16 MB.');
+    }
+
+    const kind = req.get('x-broadcast-media-kind');
+    const extension = kind === 'image'
+      ? (validBroadcastImage(req.body) ? (req.body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : 'jpg') : undefined)
+      : kind === 'video'
+        ? (validBroadcastVideo(req.body) ? 'mp4' : undefined)
+        : undefined;
+    if (!extension) {
+      throw new BadRequestError(
+        kind === 'video'
+          ? 'Choose a valid MP4 video.'
+          : 'Choose a valid JPEG or PNG photo.',
+      );
+    }
+
+    const baseUrl = new URL(publicBaseUrl);
+    if (baseUrl.protocol !== 'https:') {
+      throw new AppError(
+        503,
+        'broadcast_media_upload_unavailable',
+        'Photo and video uploads require an HTTPS PUBLIC_BASE_URL.',
+      );
+    }
+
+    const fileName = `broadcast-${kind}-${randomUUID()}.${extension}`;
+    const targetDir = path.resolve(mediaDir);
+    await mkdir(targetDir, { recursive: true });
+    await writeFile(path.join(targetDir, fileName), req.body, { flag: 'wx' });
+    res.status(201).json({ kind, url: `${baseUrl.origin}/media/${fileName}` });
+  };
+}

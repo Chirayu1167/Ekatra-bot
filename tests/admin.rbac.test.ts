@@ -125,6 +125,13 @@ describe('admin RBAC', () => {
       .type('application/octet-stream')
       .send(Buffer.from('not audio'));
     expect(audioUpload.status).toBe(403);
+    const mediaUpload = await request(app)
+      .post('/admin/broadcast-media')
+      .set('Authorization', `Bearer ${instructorKey}`)
+      .set('X-Broadcast-Media-Kind', 'image')
+      .type('application/octet-stream')
+      .send(Buffer.from('not image'));
+    expect(mediaUpload.status).toBe(403);
 
     const adminEdit = await request(app)
       .patch(`/admin/courses/${courseId}`)

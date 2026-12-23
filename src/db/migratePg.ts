@@ -10,6 +10,7 @@ import { STUDIO_SQL } from './studioSchema';
 import { PACING_SQL } from './pacingSchema';
 import { PAYMENTS_SQL } from './channelsSchema';
 import { CHAT_SQL } from './chatSchema';
+import { BROADCAST_MEDIA_SQL } from './broadcastMediaSchema';
 
 export interface PgMigration {
   version: number;
@@ -190,6 +191,11 @@ export const PG_MIGRATIONS: readonly PgMigration[] = [
     version: 15,
     name: 'learner-chat-ids',
     sql: CHAT_SQL,
+  },
+  {
+    version: 16,
+    name: 'broadcast-photo-and-video-media',
+    sql: BROADCAST_MEDIA_SQL,
   },
 ];
 

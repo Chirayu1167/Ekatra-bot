@@ -16,7 +16,10 @@ import type { LearnerService } from '../services/learner.service';
 import type { OptOutService } from '../services/optout.service';
 import type { CertificateService } from '../services/certificate.service';
 import type { BroadcastService } from '../services/broadcast.service';
-import { createCourseAudioUploadController } from '../controllers/courseMedia.controller';
+import {
+  createBroadcastMediaUploadController,
+  createCourseAudioUploadController,
+} from '../controllers/courseMedia.controller';
 import { createBroadcastController } from '../controllers/broadcast.controller';
 import { createMicrolearnController } from '../controllers/microlearn.controller';
 import { createStudioController } from '../controllers/studio.controller';
@@ -191,6 +194,12 @@ export function createAdminRouter({
     manageUsers,
     express.raw({ type: 'application/octet-stream', limit: '16mb' }),
     createCourseAudioUploadController({ mediaDir, publicBaseUrl }),
+  );
+  router.post(
+    '/broadcast-media',
+    manageUsers,
+    express.raw({ type: 'application/octet-stream', limit: '16mb' }),
+    createBroadcastMediaUploadController({ mediaDir, publicBaseUrl }),
   );
 
   // Course schedules are operational controls, not course authoring.
