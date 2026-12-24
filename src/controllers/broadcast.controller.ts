@@ -5,6 +5,7 @@ import { principal } from '../middleware/adminAuth';
 import type { AdminAuthService } from '../services/adminAuth.service';
 import type { BroadcastService } from '../services/broadcast.service';
 import { BROADCAST_ENROLLMENT_STATUSES, MAX_BROADCAST_RECIPIENTS } from '../services/broadcast.service';
+import type { TemplateService } from '../services/templates.service';
 import { orgId } from './admin.controller';
 
 const previewBody = z.object({
@@ -24,6 +25,8 @@ const previewBody = z.object({
     .max(5)
     .default([]),
   mediaPosition: z.enum(['before', 'after']).optional(),
+  templateSid: z.string().regex(/^HX[0-9a-fA-F]{32}$/u).optional(),
+  templateVariables: z.record(z.string(), z.string().max(1024)).optional(),
 });
 
 const sendBody = previewBody.extend({
@@ -42,10 +45,40 @@ function idParam(req: Request): number {
 export function createBroadcastController({
   broadcasts,
   auth,
+  templates,
 }: {
   broadcasts: BroadcastService;
   auth: AdminAuthService;
+  templates?: TemplateService | undefined;
 }) {
+  const validateTemplateSelection = async (input: {
+    templateSid?: string;
+    templateVariables?: Record<string, string>;
+  }) => {
+    if (!input.templateSid) {
+      if (input.templateVariables && Object.keys(input.templateVariables).length > 0) {
+        throw new BadRequestError('Choose a template before entering template values');
+      }
+      return;
+    }
+    if (!templates) throw new BadRequestError('WhatsApp template selection is unavailable');
+    const template = (await templates.list()).find((candidate) => candidate.sid === input.templateSid);
+    if (template?.approval?.status.toLowerCase() !== 'approved') {
+      throw new BadRequestError('Choose a WhatsApp template that has been approved');
+    }
+    const expected = [...template.variables].sort((a, b) => Number(a) - Number(b));
+    if (expected.some((key, index) => key !== String(index + 1))) {
+      throw new BadRequestError('This template has unsupported variable numbering');
+    }
+    const supplied = Object.keys(input.templateVariables ?? {}).sort((a, b) => Number(a) - Number(b));
+    if (expected.join(',') !== supplied.join(',')) {
+      throw new BadRequestError('Enter a value for every variable in the selected template');
+    }
+    if (Object.values(input.templateVariables ?? {}).some((value) => !value.trim())) {
+      throw new BadRequestError('Template values cannot be blank');
+    }
+  };
+
   const audit = async (req: Request, action: string, target: string) => {
     const actor = principal(req);
     await auth.recordAudit(actor.userId, orgId(req), action, target);
@@ -59,11 +92,13 @@ export function createBroadcastController({
           `Provide a message (up to 1024 characters), choose who receives it, and keep manual numbers to ${MAX_BROADCAST_RECIPIENTS} or fewer.`,
         );
       }
+      await validateTemplateSelection(parsed.data);
       const actor = principal(req);
       const result = await broadcasts.preview({
         orgId: orgId(req),
         actorId: actor.userId,
         ...parsed.data,
+        ...(parsed.data.templateSid && { templateVariables: parsed.data.templateVariables ?? {} }),
       });
       await audit(
         req,
@@ -80,11 +115,13 @@ export function createBroadcastController({
           `Provide a message (up to 1024 characters), choose who receives it, and keep manual numbers to ${MAX_BROADCAST_RECIPIENTS} or fewer. A send time must be an ISO date-time.`,
         );
       }
+      await validateTemplateSelection(parsed.data);
       const { sendAt, ...rest } = parsed.data;
       const result = await broadcasts.send({
         orgId: orgId(req),
         actorId: principal(req).userId,
         ...rest,
+        ...(rest.templateSid && { templateVariables: rest.templateVariables ?? {} }),
         ...(sendAt && { sendAt: new Date(sendAt) }),
       });
       await audit(

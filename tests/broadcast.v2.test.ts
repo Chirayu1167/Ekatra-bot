@@ -13,6 +13,7 @@ import { OptOutService } from '../src/services/optout.service';
 import { OrganisationsService } from '../src/services/organisations.service';
 import { OutboundService } from '../src/services/outbound.service';
 import { PeopleService } from '../src/services/people.service';
+import { TemplateService } from '../src/services/templates.service';
 import { pgFileContext, resetDb } from './pg.helpers';
 
 const pgx = pgFileContext('broadcast-v2');
@@ -20,6 +21,8 @@ const KEY = 'broadcast-v2-bootstrap-key-0123456';
 const auth = { Authorization: `Bearer ${KEY}` };
 const ASHA = 'whatsapp:+919876543210';
 const RAVI = 'whatsapp:+919123456789';
+const BROADCAST_TEMPLATE = `HX${'a'.repeat(32)}`;
+const PERSONALIZED_TEMPLATE = `HX${'b'.repeat(32)}`;
 
 async function setup() {
   await resetDb(pgx.pool);
@@ -32,6 +35,35 @@ async function setup() {
   const broadcasts = new BroadcastService(db, optOuts, inbound, outbound, jobs);
   const people = new PeopleService(db);
   const orgId = await orgs.getDefaultId();
+  const templates = new TemplateService(
+    { accountSid: 'ACtest', authToken: 'test-token' },
+    async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          contents: [
+            {
+              sid: BROADCAST_TEMPLATE,
+              friendly_name: 'class_reminder',
+              language: 'en',
+              variables: { '1': 'Asha', '2': '10:00 AM' },
+              types: { 'twilio/text': { body: 'Reminder for {{1}} at {{2}}.' } },
+              approval_requests: { whatsapp: { status: 'approved' } },
+            },
+            {
+              sid: PERSONALIZED_TEMPLATE,
+              friendly_name: 'announcement',
+              language: 'en',
+              variables: { '1': 'Asha' },
+              types: { 'twilio/text': { body: 'Hello {{1}}.' } },
+              approval_requests: { whatsapp: { status: 'approved' } },
+            },
+          ],
+        }),
+      json: async () => ({}),
+    }),
+  );
   const app = createApp({
     env: { TWILIO_AUTH_TOKEN: 't', TWILIO_WEBHOOK_VALIDATE: false, PUBLIC_BASE_URL: 'https://example.test' },
     db,
@@ -40,7 +72,7 @@ async function setup() {
     statusCallback: { reconcile: { db, outbound, enrollments: new EnrollmentService(db) }, logger: silentLogger },
     admin: {
       db, courses: new CourseService(db), orgs, auth: new AdminAuthService(db),
-      enrollments: new EnrollmentService(db), optOuts, inbound, outbound, broadcasts, people, bootstrapKey: KEY,
+      enrollments: new EnrollmentService(db), optOuts, inbound, outbound, broadcasts, people, templates, bootstrapKey: KEY,
     },
   });
   const cohort = await people.createCohort(orgId, { name: 'Batch 1' }, null);
@@ -109,6 +141,49 @@ describe('one-step, cohort and scheduled broadcasts', () => {
     expect(rows).toHaveLength(2);
     expect(rows.find((r) => r.user_id === ASHA)!.m).toContain('Hello Asha, class at 5pm');
     expect(rows.find((r) => r.user_id === RAVI)!.m).toContain('Hello there, class at 5pm');
+  });
+
+  it('uses a selected approved template and personalizes each variable per learner', async () => {
+    const { app, db, cohortId } = await setup();
+    await query(db, "UPDATE inbound_events SET created_at = now() - interval '25 hours'");
+    const unapproved = await request(app).post('/admin/broadcasts/send').set(auth).send({
+      audience: 'cohort',
+      cohortId,
+      message: 'Class reminder',
+      templateSid: `HX${'f'.repeat(32)}`,
+      templateVariables: { '1': 'Asha', '2': '10am' },
+    });
+    expect(unapproved.status).toBe(400);
+
+    const res = await request(app).post('/admin/broadcasts/send').set(auth).send({
+      audience: 'cohort',
+      cohortId,
+      message: 'Class reminder',
+      templateSid: BROADCAST_TEMPLATE,
+      templateVariables: { '1': 'Reminder for {first_name}', '2': '10:30 AM' },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'queued', acceptedCount: 2, templateCount: 2 });
+
+    const rows = await query<{
+      user_id: string;
+      messages: Array<{ contentSid?: string; contentVariables?: Record<string, string> }>;
+    }>(
+      db,
+      `SELECT om.user_id, om.messages FROM outbound_messages om
+       JOIN broadcast_recipients br ON br.outbound_message_id = om.id
+       WHERE br.broadcast_id = $1`,
+      [res.body.id],
+    );
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows.find((row) => row.user_id === ASHA)?.messages[0]).toMatchObject({
+      contentSid: BROADCAST_TEMPLATE,
+      contentVariables: { '1': 'Reminder for Asha', '2': '10:30 AM' },
+    });
+    expect(rows.rows.find((row) => row.user_id === RAVI)?.messages[0]).toMatchObject({
+      contentSid: BROADCAST_TEMPLATE,
+      contentVariables: { '1': 'Reminder for there', '2': '10:30 AM' },
+    });
   });
 
   it('skips opted-out cohort members', async () => {

@@ -21,14 +21,15 @@ There is no Supabase, TanStack Start, server-function, Lovable, or alternate-pro
 - **Delivery:** paginated outbound-message list with status filter and detail/attempt history.
   Lists contain no inbound text or phone numbers. Message text is shown only in admin-only detail;
   there is no staff reply box.
-- **Course broadcast:** org admins can select a published course, enter numbers manually or import
-  an `.xlsx` first-column list (up to 100), then preview eligibility and rejection counts before
-  explicitly queueing. Numbers are only selection input: every recipient must match an active
-  enrollment with recorded course consent in that organisation. Paused/completed, opted-out,
-  unmatched, duplicate, and invalid numbers are excluded. Free-form text is sent only within the
-  24-hour WhatsApp customer-service window; outside it, the approved `TWILIO_CONTENT_SID_BROADCAST`
-  template is required, with no free-form fallback. Queueing and worker-time checks use the durable
-  outbound pipeline. Delivery receipts are not learning metrics.
+- **Broadcasts and invitations:** select a course roster, cohort, all registered learners, or
+  specific numbers (registered or not). Add numbers manually or import the first column of the
+  first sheet in an `.xlsx` file; up to 500 numbers are accepted. Preview recipient, opt-out,
+  duplicate, and 24-hour-window counts before sending or scheduling. Choose any approved WhatsApp
+  template and fill its variables, or use the server's configured default. Free-form text is sent
+  only within the 24-hour WhatsApp customer-service window; outside it, an approved template is
+  required. Up to five JPEG, PNG, or MP4 attachments (16 MB each) can be placed before or after the
+  message. The chosen template and variables are stored with the broadcast for worker delivery.
+  Delivery receipts are not learning metrics.
 - **Failures:** open failures and reason counts, inspection of attempt summaries, replay one or
   multiple selected failures, and discard with a required reason. Replay and cooldown conflicts
   are shown in plain language.
@@ -49,15 +50,19 @@ The dashboard reports active enrollments, recorded completions, and open deliver
 does not infer learning from sent/delivered/read message counts. Broadcast support is implemented
 in code, but still requires staging/provider acceptance before production use.
 
-## Excluded dashboard features and course fields
+## Learner web page
 
-No routes, navigation items, or UI remain for Telegram, the learner web app, Stripe, AI tutor UI,
-flow builder, provider integration management, analytics/statistics, or demo auth. Delivery text
-is read-only. See `docs/course-model-mapping.md` for excluded/unmatched course fields:
-`whatsappLessonIntro`, `whatsappCompletionMessage`, price, category, Stripe fields, and any field
-without a backend equivalent. The SQLite importer warns by field and non-empty row count for every
-unsupported source course column, without logging values. No reference dashboard files or
-environment values were copied; no files under `reference/microlearn-main` were edited.
+Learners can open the signed `/learn/:token` page from a course conversation to review delivered
+lessons, continue or pause an active course, answer the current quiz, and retrieve a completion
+certificate. Once at least one lesson has been delivered, the page also offers course-scoped tutor
+questions about material already delivered. The tutor does not answer questions about future
+lessons or material outside that course. The page uses the same bot and enrollment state as
+WhatsApp; opening it does not advance progress.
+
+See `docs/course-model-mapping.md` for excluded or unmatched course fields:
+`whatsappLessonIntro`, `whatsappCompletionMessage`, category, and any field without a backend
+equivalent. The SQLite importer warns by field and non-empty row count for every unsupported source
+course column, without logging values.
 
 ## Authentication and tenant scope
 

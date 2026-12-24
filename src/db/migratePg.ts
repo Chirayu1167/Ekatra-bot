@@ -11,6 +11,7 @@ import { PACING_SQL } from './pacingSchema';
 import { PAYMENTS_SQL } from './channelsSchema';
 import { CHAT_SQL } from './chatSchema';
 import { BROADCAST_MEDIA_SQL } from './broadcastMediaSchema';
+import { BROADCAST_TEMPLATES_SQL } from './broadcastTemplatesSchema';
 
 export interface PgMigration {
   version: number;
@@ -196,6 +197,11 @@ export const PG_MIGRATIONS: readonly PgMigration[] = [
     version: 16,
     name: 'broadcast-photo-and-video-media',
     sql: BROADCAST_MEDIA_SQL,
+  },
+  {
+    version: 17,
+    name: 'broadcast-template-selection',
+    sql: BROADCAST_TEMPLATES_SQL,
   },
 ];
 

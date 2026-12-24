@@ -37,7 +37,7 @@ const REJECTION_LABELS: Record<BroadcastRejectionReason, string> = {
   consent_missing: "No recorded consent",
   opted_out: "Learner opted out (STOP)",
   outside_window_template_required:
-    "Hasn't messaged in 24 hours and no approved broadcast template is set (TWILIO_CONTENT_SID_BROADCAST)",
+    "Hasn't messaged in 24 hours and no approved broadcast template is selected or configured",
   outside_window_media_requires_window:
     "Attachment needs a recent WhatsApp reply (within 24 hours)",
   course_unavailable: "Course is unavailable",
@@ -146,6 +146,8 @@ function BroadcastsScreen() {
     STATUS_OPTIONS.map((option) => option.value),
   );
   const [message, setMessage] = React.useState("");
+  const [templateSid, setTemplateSid] = React.useState("");
+  const [templateVariables, setTemplateVariables] = React.useState<Record<string, string>>({});
   const [manualNumbers, setManualNumbers] = React.useState("");
   const [fileNumbers, setFileNumbers] = React.useState<string[]>([]);
   const [fileLabel, setFileLabel] = React.useState("");
@@ -162,6 +164,11 @@ function BroadcastsScreen() {
     queryFn: () => adminApi.courses.list("published"),
     enabled: canManage,
   });
+  const messageTemplates = useQuery({
+    queryKey: ["message-templates"],
+    queryFn: adminApi.messageTemplates.list,
+    enabled: canManage,
+  });
   const cohorts = useQuery({
     queryKey: ["cohorts"],
     queryFn: adminApi.cohorts.list,
@@ -174,6 +181,17 @@ function BroadcastsScreen() {
     refetchInterval: 15000,
   });
   const usesRoster = audience === "course" || audience === "all_learners";
+  const approvedTemplates = (messageTemplates.data?.templates ?? []).filter(
+    (template) => template.approval?.status.toLowerCase() === "approved",
+  );
+  const selectedTemplate = approvedTemplates.find((template) => template.sid === templateSid);
+  const templateVariablesReady =
+    !templateSid ||
+    Boolean(
+      selectedTemplate &&
+        selectedTemplate.variables.every((key) => templateVariables[key]?.trim()) &&
+        Object.keys(templateVariables).length === selectedTemplate.variables.length,
+    );
   const rosterCourseId = audience === "course" && courseId ? Number(courseId) : undefined;
   const counts = useQuery({
     queryKey: ["broadcast-audience", audience, rosterCourseId ?? null],
@@ -212,6 +230,7 @@ function BroadcastsScreen() {
         phoneNumbers,
         media,
         mediaPosition,
+        ...(templateSid ? { templateSid, templateVariables } : {}),
       }),
     onSuccess: (result) => {
       setPreview(result);
@@ -237,6 +256,7 @@ function BroadcastsScreen() {
         phoneNumbers,
         media,
         mediaPosition,
+        ...(templateSid ? { templateSid, templateVariables } : {}),
         ...(sendWhen === "later" && sendAtLocal ? { sendAt: new Date(sendAtLocal).toISOString() } : {}),
       }),
     onSuccess: async (result) => {
@@ -502,6 +522,76 @@ function BroadcastsScreen() {
               <span>is replaced by each learner's name ("there" if unknown).</span>
             </div>
 
+            <section className="space-y-3 rounded-md border p-4">
+              <div>
+                <h2 className="text-sm font-medium">Template for closed 24-hour windows</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  People who messaged you in the last 24 hours receive the message above. Everyone else needs an approved WhatsApp template.
+                </p>
+              </div>
+              <label className="block space-y-2 text-sm font-medium">
+                Approved template
+                <select
+                  aria-label="Broadcast template"
+                  className="h-10 w-full rounded-md border bg-background px-3 font-normal"
+                  onChange={(event) => {
+                    const sid = event.target.value;
+                    const template = approvedTemplates.find((item) => item.sid === sid);
+                    setTemplateSid(sid);
+                    setTemplateVariables(Object.fromEntries((template?.variables ?? []).map((key) => [key, ""])));
+                    resetPreview();
+                  }}
+                  value={templateSid}
+                >
+                  <option value="">Use the server's configured default</option>
+                  {approvedTemplates.map((template) => (
+                    <option key={template.sid} value={template.sid}>{template.name} ({template.language})</option>
+                  ))}
+                </select>
+              </label>
+              {messageTemplates.isLoading && <p className="text-xs text-muted-foreground">Loading approved templates…</p>}
+              {messageTemplates.isError && (
+                <p className="text-xs text-destructive" role="alert">
+                  The template list could not be loaded. You can still use the server's configured default.
+                </p>
+              )}
+              {!messageTemplates.isLoading && !messageTemplates.isError && approvedTemplates.length === 0 && (
+                <p className="text-xs text-muted-foreground">No approved templates were found. The server default is still available if configured.</p>
+              )}
+              {selectedTemplate && (
+                <div className="space-y-3 border-t pt-3">
+                  <p className="text-xs text-muted-foreground">
+                    Set every variable used by this template. Name tokens are filled separately for each learner.
+                  </p>
+                  {selectedTemplate.variables.map((key) => (
+                    <label className="block space-y-1 text-sm" key={key}>
+                      Value for {"{{"}{key}{"}}"}
+                      <input
+                        aria-label={`Value for template variable ${key}`}
+                        className="h-10 w-full rounded-md border bg-background px-3 font-normal"
+                        maxLength={1024}
+                        onChange={(event) => {
+                          setTemplateVariables((current) => ({ ...current, [key]: event.target.value }));
+                          resetPreview();
+                        }}
+                        placeholder="You can use {first_name} or {name}"
+                        value={templateVariables[key] ?? ""}
+                      />
+                    </label>
+                  ))}
+                  <div className="rounded-md bg-muted/50 p-3">
+                    <p className="mb-1 text-xs font-medium">Template preview</p>
+                    <p className="whitespace-pre-wrap text-sm">
+                      {selectedTemplate.body
+                        .replace(/\{\{\s*(\d+)\s*\}\}/gu, (placeholder, key: string) => templateVariables[key] || placeholder)
+                        .replace(/\{first_name\}/giu, "Asha")
+                        .replace(/\{name\}/giu, "Asha Rao")}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
             <div className="space-y-3 rounded-md border p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -626,7 +716,7 @@ function BroadcastsScreen() {
                 <Button
                   disabled={
                     (!message.trim() && media.length === 0) || !audienceReady || tooMany ||
-                    previewMutation.isPending || queueMutation.isPending
+                    !templateVariablesReady || previewMutation.isPending || queueMutation.isPending
                   }
                   onClick={requestPreview}
                   variant="outline"
@@ -636,7 +726,7 @@ function BroadcastsScreen() {
                 <Button
                   disabled={
                     (!message.trim() && media.length === 0) || !audienceReady || tooMany || sendMutation.isPending ||
-                    (sendWhen === "later" && !sendAtLocal)
+                    !templateVariablesReady || (sendWhen === "later" && !sendAtLocal)
                   }
                   onClick={() => setSendConfirm(true)}
                 >
@@ -656,7 +746,7 @@ function BroadcastsScreen() {
               </p>
               <p className="text-sm text-muted-foreground">
                 Free-form text is only delivered within 24 hours of the person's last WhatsApp message to you.
-                Otherwise an approved broadcast template is used; without one those numbers are not sent.
+                Otherwise the selected approved template (or the server default) is used; without one those numbers are not sent.
               </p>
               <p className="text-sm text-muted-foreground">
                 Photos and videos are sent only to people who replied within the last 24 hours.
@@ -691,7 +781,7 @@ function BroadcastsScreen() {
                   preview.rejected.some((item) => item.reason === "outside_window_template_required") && (
                     <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground" role="note">
                       Numbers that haven't messaged in the last 24 hours need an approved WhatsApp template.
-                      Set <code>TWILIO_CONTENT_SID_BROADCAST</code> on the server to reach them.
+                      Select an approved template above or configure <code>TWILIO_CONTENT_SID_BROADCAST</code> as the server default.
                     </p>
                   )}
                 <p className="text-xs text-muted-foreground">Phone numbers are not shown in the server review.</p>

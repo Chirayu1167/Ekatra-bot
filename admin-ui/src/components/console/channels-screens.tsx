@@ -55,7 +55,7 @@ export function TemplatesScreen() {
   });
   return (
     <ConsoleShell title="WhatsApp templates">
-      <p className="text-sm text-muted-foreground">WhatsApp only lets you start a conversation (or write after 24 hours of silence) with an approved template. Create one here, submit it for approval, then use its id as the broadcast template (<code>TWILIO_CONTENT_SID_BROADCAST</code>).</p>
+      <p className="text-sm text-muted-foreground">WhatsApp only lets you start a conversation (or write after 24 hours of silence) with an approved template. Create one here and submit it for approval. Choose an approved template in the broadcast composer, or set <code>TWILIO_CONTENT_SID_BROADCAST</code> on the server as the default.</p>
       {error && <ErrorState message={error} />}
       {info && <p className="text-sm" role="status">{info}</p>}
       <section aria-label="New template" className="space-y-3 rounded-lg border p-4">

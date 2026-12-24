@@ -87,6 +87,11 @@ export function createPortalRouter({ bot, courses, enrollments, secret, logger }
       else if (latest.status === 'paused') parts.push(form(token, 'say', 'RESUME', 'Resume'));
       else if (latest.status === 'completed') parts.push(form(token, 'say', 'CERTIFICATE', 'Get my certificate'));
       parts.push('</div>');
+      if (active && active.lastDeliveredPosition > 0) {
+        parts.push(
+          `<div class="card"><h2>Ask about your course</h2><p class="muted">Get help with lessons you have received so far.</p><form method="post" action="/learn/${escapeHtml(token)}"><input type="hidden" name="action" value="ask_tutor"><label for="learner-question">Your question</label><textarea id="learner-question" name="question" maxlength="500" required style="display:block;width:100%;min-height:88px;margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit"></textarea><button type="submit">Ask tutor</button></form></div>`,
+        );
+      }
 
       // Review: lessons already delivered, newest first.
       const delivered: string[] = [];
@@ -123,15 +128,26 @@ export function createPortalRouter({ bot, courses, enrollments, secret, logger }
     const token = String(req.params['token']);
     const claims = verifyPortalToken(secret, token);
     if (!claims) return invalid(res);
-    const value = typeof req.body?.value === 'string' ? req.body.value.trim().slice(0, 200) : '';
-    // Only plain bot commands and quiz letters are accepted; the bot enforces all rules.
-    if (!/^(START COURSE|START \d{1,9}|NEXT|PAUSE|RESUME|CERTIFICATE|[A-D])$/u.test(value)) {
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+    const isTutorQuestion = action === 'ask_tutor';
+    const value = isTutorQuestion
+      ? typeof req.body?.question === 'string' ? req.body.question.trim() : ''
+      : typeof req.body?.value === 'string' ? req.body.value.trim().slice(0, 200) : '';
+    // The learner can only ask about lessons already delivered; the tutor enforces course scope.
+    const active = isTutorQuestion ? await enrollments.findActive(claims.orgId, claims.userId) : null;
+    const validTutorQuestion =
+      isTutorQuestion && Boolean(active && active.lastDeliveredPosition > 0) && value.length >= 3 && value.length <= 500;
+    // Bot commands and quiz letters retain their narrow allowlist.
+    if (
+      (!isTutorQuestion && !/^(START COURSE|START \d{1,9}|NEXT|PAUSE|RESUME|CERTIFICATE|[A-D])$/u.test(value)) ||
+      (isTutorQuestion && !validTutorQuestion)
+    ) {
       res.status(400).type('html').send(layout('Not allowed', '<div class="card"><h1>That action is not allowed</h1></div>'));
       return;
     }
     const reply = await bot.handleMessage({ userId: claims.userId, text: value, messageId: `web-${Date.now()}-${Math.random().toString(36).slice(2)}` });
     if (!reply.noSend) await reply.onDelivered?.();
-    logger.info('portal.action', { action: value.split(' ')[0] });
+    logger.info('portal.action', { action: isTutorQuestion ? 'ask_tutor' : value.split(' ')[0] });
     const replies: Array<{ text: string; mediaUrl?: string }> = reply.noSend
       ? []
       : [{ text: reply.fallbackText && reply.contentSid ? reply.fallbackText : reply.text, ...(reply.mediaUrl ? { mediaUrl: reply.mediaUrl } : {}) }, ...(reply.followUps ?? []).map((f) => ({ text: f.text, ...(f.mediaUrl ? { mediaUrl: f.mediaUrl } : {}) }))];

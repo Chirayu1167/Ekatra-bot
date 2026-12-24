@@ -3,6 +3,8 @@ import { createApp } from './app';
 import { PeopleService } from './services/people.service';
 import { Chatbot } from './bot/chatbot';
 import { CourseBot } from './bot/courseBot';
+import { CourseTutor } from './services/courseTutor';
+import { LLMService } from './services/llm.service';
 import { PaymentService } from './services/payment.service';
 import { ChatService } from './services/chat.service';
 import { TemplateService } from './services/templates.service';
@@ -97,6 +99,21 @@ const stripeConfig =
 const payments = new PaymentService(db, stripeConfig, fetchFn);
 const templates = new TemplateService({ accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN }, fetchFn);
 const portalSecret = env.PORTAL_SECRET ?? env.CERTIFICATE_SECRET;
+const portalTutor = new CourseTutor({
+  llm: new LLMService({
+    config: {
+      model: env.LLM_MODEL,
+      baseUrl: env.LLM_BASE_URL,
+      timeoutMs: env.LLM_TIMEOUT_MS,
+      maxTokens: env.LLM_MAX_TOKENS,
+      temperature: env.LLM_TEMPERATURE,
+    },
+    logger,
+  }),
+  courses,
+  questionsPerHour: env.LLM_QUESTIONS_PER_HOUR,
+  logger,
+});
 
 // NOTE: the API process never sends WhatsApp messages and never runs the bot:
 // the webhook only accepts inbound events durably (see whatsapp.controller) and
@@ -164,7 +181,18 @@ async function buildApp() {
     ...(portalSecret && env.PUBLIC_BASE_URL && {
       portal: {
         // The page only renders what the bot answers, so it is the same bot the worker runs.
-        bot: new CourseBot({ courses, enrollments, optOuts, orgs, fallback: new Chatbot(), flows, handoffs, payments, learnerName: (u) => learners.getName(u) }),
+        bot: new CourseBot({
+          courses,
+          enrollments,
+          optOuts,
+          orgs,
+          fallback: new Chatbot(),
+          flows,
+          handoffs,
+          payments,
+          tutor: portalTutor,
+          learnerName: (u) => learners.getName(u),
+        }),
         courses,
         enrollments,
         secret: portalSecret,

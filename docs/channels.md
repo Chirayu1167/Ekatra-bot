@@ -20,7 +20,7 @@ Set `PORTAL_SECRET` (16+ characters; if unset, `CERTIFICATE_SECRET` is used) and
 4. A learner who starts a paid course gets a Checkout link in chat. Access is granted **only** when Stripe's signed webhook says the payment is paid; replays are harmless. They then send `START COURSE`. Payments page lists every payment (phones masked). Admin-enrolled learners do not pay.
 
 ## WhatsApp templates (Twilio Content API)
-Console → **Templates**: list templates with their WhatsApp approval status, create a text template (`{{1}}`, `{{2}}` variables with example values), and submit it for approval (Utility / Marketing / Authentication). Uses the existing `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`. Once approved, put the template's id in `TWILIO_CONTENT_SID_BROADCAST` to let broadcasts reach people outside the 24-hour window.
+Console → **Templates**: list templates with their WhatsApp approval status, create a text template (`{{1}}`, `{{2}}` variables with example values), and submit it for approval (Utility / Marketing / Authentication). Uses the existing `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`. In **Broadcasts**, choose any approved template for recipients outside the 24-hour window and fill in each variable; `{first_name}` and `{name}` are personalized per learner. `TWILIO_CONTENT_SID_BROADCAST` remains an optional default when no template is selected.
 
 ## Environment variables
 | Variable | Purpose |

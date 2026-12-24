@@ -594,6 +594,17 @@ describe('deliverMessages with buttons', () => {
     await deliverMessages(sender, USER, [{ text: 'a\n\nb\n c', contentSid: NAV }], silentLogger);
     expect(sender.sent[0]?.contentVariables).toEqual({ '1': 'a b c' });
   });
+
+  it('uses provided variables and flattens each value for selected templates', async () => {
+    const sender = new FakeSender();
+    await deliverMessages(
+      sender,
+      USER,
+      [{ text: '', contentSid: NAV, contentVariables: { '1': 'Asha\nRao', '2': '10:  30 AM' } }],
+      silentLogger,
+    );
+    expect(sender.sent[0]?.contentVariables).toEqual({ '1': 'Asha Rao', '2': '10: 30 AM' });
+  });
 });
 
 describe('TwilioWhatsAppService content templates', () => {

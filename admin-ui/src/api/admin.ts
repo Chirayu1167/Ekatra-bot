@@ -191,6 +191,8 @@ export interface BroadcastPreviewRequest {
   phoneNumbers: string[];
   media?: BroadcastMedia[];
   mediaPosition?: BroadcastMediaPosition;
+  templateSid?: string;
+  templateVariables?: Record<string, string>;
 }
 
 export interface BroadcastSendResult {

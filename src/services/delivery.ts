@@ -11,6 +11,8 @@ export interface ReplyMessage {
    * goes out as a plain message so the learner can still use typed commands.
    */
   contentSid?: string;
+  /** Explicit template values for broadcast templates with more than one variable. */
+  contentVariables?: Record<string, string>;
   fallbackText?: string;
   /** Broadcasts must never fall back to free-form text when a template is required. */
   templateFallback?: 'text' | 'none';
@@ -22,7 +24,7 @@ export interface ReplyMessage {
 }
 
 /** Template variables must be single-line, so flatten line breaks. */
-const oneLine = (text: string) => text.replace(/\s*\n+\s*/g, ' ').trim();
+const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim();
 
 /** Log-safe description of a media URL: media URLs can carry signed tokens in the query. */
 function describeUrl(url: string): string {
@@ -62,7 +64,11 @@ export async function deliverMessages(
               to,
               body: '',
               contentSid: message.contentSid,
-              contentVariables: { '1': oneLine(message.text) },
+              contentVariables: Object.fromEntries(
+                Object.entries(message.contentVariables ?? { '1': oneLine(message.text) }).map(
+                  ([key, value]) => [key, oneLine(value)],
+                ),
+              ),
               ...flag,
             }
           : {

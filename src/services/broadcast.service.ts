@@ -26,6 +26,7 @@ export type BroadcastMedia = {
   url: string;
 };
 export type BroadcastMediaPosition = 'before' | 'after';
+export type BroadcastTemplateVariables = Record<string, string>;
 
 export type BroadcastAudience = 'course' | 'numbers' | 'all_learners' | 'cohort';
 export type BroadcastStatus = 'draft' | 'scheduled' | 'queued' | 'cancelled';
@@ -116,6 +117,8 @@ export class BroadcastService {
     phoneNumbers: string[];
     media?: BroadcastMedia[];
     mediaPosition?: BroadcastMediaPosition;
+    templateSid?: string;
+    templateVariables?: BroadcastTemplateVariables;
   }): Promise<{
     id: number;
     audience: BroadcastAudience;
@@ -129,6 +132,7 @@ export class BroadcastService {
     );
     const mediaPosition = input.mediaPosition ?? 'after';
     const polishedMessage = polishBroadcastText(input.message);
+    const templateSid = input.templateSid ?? this.templateSid;
     if (!polishedMessage && media.length === 0) {
       throw new BadRequestError('Write a message or add a photo or video');
     }
@@ -213,6 +217,7 @@ export class BroadcastService {
         userId,
         candidate.enrollmentId,
         media.length,
+        templateSid,
       );
       if (!result.eligible) {
         this.increment(rejected, result.reason);
@@ -230,8 +235,9 @@ export class BroadcastService {
       );
       const created = await query<{ id: number }>(
         tx,
-        `INSERT INTO broadcasts (org_id, course_id, created_by, message, audience, cohort_id, media_urls, media_position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) RETURNING id`,
+        `INSERT INTO broadcasts
+           (org_id, course_id, created_by, message, audience, cohort_id, media_urls, media_position, template_sid, template_variables)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb) RETURNING id`,
         [
           input.orgId,
           input.courseId ?? null,
@@ -241,6 +247,8 @@ export class BroadcastService {
           audience === 'cohort' ? (input.cohortId ?? null) : null,
           JSON.stringify(media),
           mediaPosition,
+          templateSid ?? null,
+          input.templateVariables === undefined ? null : JSON.stringify(input.templateVariables),
         ],
       );
       const id = Number(created.rows[0]?.id);
@@ -261,7 +269,7 @@ export class BroadcastService {
       audience,
       acceptedCount: accepted.length,
       templateCount,
-      templateConfigured: Boolean(this.templateSid),
+      templateConfigured: Boolean(templateSid),
       rejected: [...rejected].map(([reason, count]) => ({ reason, count })),
     };
   }
@@ -338,9 +346,11 @@ export class BroadcastService {
       expires_at: Date | string;
       media_urls: BroadcastMedia[] | string | null;
       media_position: BroadcastMediaPosition | null;
+      template_sid: string | null;
+      template_variables: BroadcastTemplateVariables | string | null;
     }>(
       this.db,
-      `SELECT id, course_id, message, status, expires_at, media_urls, media_position
+      `SELECT id, course_id, message, status, expires_at, media_urls, media_position, template_sid, template_variables
        FROM broadcasts WHERE id = $1 AND org_id = $2`,
       [broadcastId, orgId],
     );
@@ -369,7 +379,12 @@ export class BroadcastService {
         : typeof broadcast.media_urls === 'string'
           ? JSON.parse(broadcast.media_urls).length
           : 0;
-      const result = await this.checkEnrollment(row.user_id, row.enrollment_id, mediaCount);
+      const result = await this.checkEnrollment(
+        row.user_id,
+        row.enrollment_id,
+        mediaCount,
+        broadcast.template_sid ?? this.templateSid,
+      );
       if (result.eligible) valid.push({ id: row.id, recipient: result.recipient });
       else skipped.push({ id: row.id, reason: result.reason });
     }
@@ -410,7 +425,13 @@ export class BroadcastService {
             ? (JSON.parse(broadcast.media_urls) as BroadcastMedia[])
             : [];
         const mediaPosition = broadcast.media_position === 'before' ? 'before' : 'after';
-        const messages: Array<{ text: string; mediaUrl?: string; contentSid?: string; templateFallback?: 'none' }> = [];
+        const messages: Array<{
+          text: string;
+          mediaUrl?: string;
+          contentSid?: string;
+          contentVariables?: Record<string, string>;
+          templateFallback?: 'none';
+        }> = [];
         if (item.recipient.windowOpen) {
           if (mediaPosition === 'before') {
             for (const attachment of media) messages.push({ text: '', mediaUrl: attachment.url });
@@ -421,10 +442,14 @@ export class BroadcastService {
           if (mediaPosition === 'after') {
             for (const attachment of media) messages.push({ text: '', mediaUrl: attachment.url });
           }
-        } else if (this.templateSid) {
+        } else if (broadcast.template_sid ?? this.templateSid) {
+          const customVariables = this.parseTemplateVariables(broadcast.template_variables);
           messages.push({
             text,
-            contentSid: this.templateSid,
+            contentSid: broadcast.template_sid ?? this.templateSid,
+            contentVariables: customVariables
+              ? this.personalizeTemplateVariables(customVariables, polishedName)
+              : { '1': text },
             templateFallback: 'none',
           });
         }
@@ -487,9 +512,11 @@ export class BroadcastService {
       outbound_message_id: number | null;
       recipient_status: string;
       media_urls: BroadcastMedia[] | string | null;
+      template_sid: string | null;
+      template_variables: BroadcastTemplateVariables | string | null;
     }>(
       this.db,
-      `SELECT b.course_id, b.message, b.media_urls,
+      `SELECT b.course_id, b.message, b.media_urls, b.template_sid, b.template_variables,
               COALESCE(br.user_id, e.user_id) AS user_id,
               c.status AS course_status, br.outbound_message_id, br.status AS recipient_status
        FROM broadcast_recipients br
@@ -532,7 +559,8 @@ export class BroadcastService {
       return { ready: false, reason: 'outside_window_media_requires_window' };
     }
     if (!windowOpen) {
-      if (!this.templateSid) {
+      const templateSid = recipient.template_sid ?? this.templateSid;
+      if (!templateSid) {
         await this.skipRecipient(recipientId, messageId, 'outside_window_template_required');
         return { ready: false, reason: 'outside_window_template_required' };
       }
@@ -542,12 +570,21 @@ export class BroadcastService {
         return { ready: false, reason: 'not_enrolled' };
       }
       const names = await this.namesFor(this.db, [recipient.user_id]);
+      const customVariables = this.parseTemplateVariables(recipient.template_variables);
+      const text = personalize(recipient.message, names.get(recipient.user_id));
       const templateMessage = {
-        text: personalize(recipient.message, names.get(recipient.user_id)),
-        contentSid: this.templateSid,
+        text,
+        contentSid: templateSid,
+        contentVariables: customVariables
+          ? this.personalizeTemplateVariables(customVariables, names.get(recipient.user_id))
+          : { '1': text },
         templateFallback: 'none' as const,
       };
-      if (current.messages[0]?.contentSid !== this.templateSid || current.messages[0]?.templateFallback !== 'none') {
+      if (
+        current.messages[0]?.contentSid !== templateSid ||
+        current.messages[0]?.templateFallback !== 'none' ||
+        JSON.stringify(current.messages[0]?.contentVariables ?? null) !== JSON.stringify(templateMessage.contentVariables)
+      ) {
         const replaced = await this.outbound.replaceMessagesBeforeSend(messageId, [templateMessage]);
         if (!replaced) return { ready: false, reason: 'outside_window_template_required' };
       }
@@ -805,6 +842,7 @@ export class BroadcastService {
     userId: string,
     knownEnrollmentId?: number | null,
     mediaCount = 0,
+    templateSid?: string,
   ): Promise<
     | { eligible: true; recipient: EligibleRecipient }
     | { eligible: false; reason: BroadcastRejectionReason }
@@ -826,7 +864,7 @@ export class BroadcastService {
     if (!windowOpen && mediaCount > 0) {
       return { eligible: false, reason: 'outside_window_media_requires_window' };
     }
-    if (!windowOpen && !this.templateSid) {
+    if (!windowOpen && !templateSid) {
       return { eligible: false, reason: 'outside_window_template_required' };
     }
     return { eligible: true, recipient: { enrollmentId, userId, windowOpen } };
@@ -836,6 +874,7 @@ export class BroadcastService {
     userId: string,
     enrollmentId: number | null,
     mediaCount = 0,
+    templateSid?: string,
   ): Promise<
     | { eligible: true; recipient: EligibleRecipient }
     | { eligible: false; reason: BroadcastRejectionReason }
@@ -846,7 +885,7 @@ export class BroadcastService {
     if (!windowOpen && mediaCount > 0) {
       return { eligible: false, reason: 'outside_window_media_requires_window' };
     }
-    if (!windowOpen && !this.templateSid) {
+    if (!windowOpen && !templateSid) {
       return { eligible: false, reason: 'outside_window_template_required' };
     }
     return { eligible: true, recipient: { enrollmentId, userId, windowOpen } };
@@ -872,5 +911,23 @@ export class BroadcastService {
     reason: BroadcastRejectionReason,
   ): void {
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+
+  private parseTemplateVariables(
+    value: BroadcastTemplateVariables | string | null,
+  ): BroadcastTemplateVariables | null {
+    if (typeof value === 'string') {
+      return JSON.parse(value) as BroadcastTemplateVariables;
+    }
+    return value;
+  }
+
+  private personalizeTemplateVariables(
+    variables: BroadcastTemplateVariables,
+    name: string | null | undefined,
+  ): BroadcastTemplateVariables {
+    return Object.fromEntries(
+      Object.entries(variables).map(([key, value]) => [key, personalize(value, name)]),
+    );
   }
 }

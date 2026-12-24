@@ -14,6 +14,7 @@ import { JobService } from '../src/services/jobs.service';
 import { OptOutService } from '../src/services/optout.service';
 import { OrganisationsService } from '../src/services/organisations.service';
 import { OutboundService } from '../src/services/outbound.service';
+import { CourseTutor } from '../src/services/courseTutor';
 import { PaymentService, verifyStripeSignature } from '../src/services/payment.service';
 import { chatToHtml, createPortalToken, verifyPortalToken } from '../src/services/portal';
 import { parseTelegramUpdate, RoutingSender, TelegramSender, type FetchLike } from '../src/services/telegram.service';
@@ -144,7 +145,7 @@ describe('twilio templates', () => {
   });
 });
 
-async function setup() {
+async function setup(makeTutor?: (courses: CourseService) => CourseTutor) {
   await resetDb(pgx.pool);
   const db = pgx.pool;
   const orgs = new OrganisationsService(db);
@@ -158,8 +159,10 @@ async function setup() {
   const stripeFetch = fakeFetch(() => ({ body: { id: `cs_test_${Math.random().toString(36).slice(2)}`, url: 'https://checkout.stripe.test/pay/abc' } }));
   const payments = new PaymentService(db, { secretKey: 'sk_test_123456', webhookSecret: WHSEC, publicBaseUrl: 'https://example.test' }, stripeFetch.fn);
   const granted: unknown[] = [];
+  const tutor = makeTutor?.(courses);
   const bot = new CourseBot({
     courses, enrollments, optOuts, orgs, fallback: new Chatbot(), payments,
+    ...(tutor ? { tutor } : {}),
     portalUrl: (u, o) => `https://example.test/learn/${createPortalToken(PORTAL, { userId: u, orgId: o })}`,
   });
   const app = createApp({
@@ -186,6 +189,30 @@ async function setup() {
   };
   return { db, orgId, app, courses, enrollments, payments, granted, bot, say, course, stripeFetch, inbound, jobs };
 }
+
+describe('learner course tutor page', () => {
+  it('only answers after a lesson is delivered and shows the answer in the learning page', async () => {
+    let questions = 0;
+    const h = await setup((courses) => new CourseTutor({
+      courses,
+      llm: { complete: async () => { questions += 1; return 'Lesson one introduces the course.'; } },
+    }));
+    const token = createPortalToken(PORTAL, { userId: WA, orgId: h.orgId });
+
+    const beforeLesson = await request(h.app).post(`/learn/${token}`).type('form')
+      .send({ action: 'ask_tutor', question: 'What is in lesson one?' });
+    expect(beforeLesson.status).toBe(400);
+    expect(questions).toBe(0);
+
+    await h.say(`START ${h.course.id}`);
+    expect((await request(h.app).get(`/learn/${token}`)).text).toContain('Ask about your course');
+    const answer = await request(h.app).post(`/learn/${token}`).type('form')
+      .send({ action: 'ask_tutor', question: 'What is in lesson one?' });
+    expect(answer.status).toBe(200);
+    expect(answer.text).toContain('Lesson one introduces the course.');
+    expect(questions).toBe(1);
+  });
+});
 
 describe('telegram webhook (integration)', () => {
   it('requires the secret, stores the message and enqueues a job once, and ignores non-text', async () => {
